@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (JSON, CheckConstraint, DateTime, Float, ForeignKey, Index,
-                        Integer, String, UniqueConstraint)
+                        Integer, String, UniqueConstraint, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .core.db import Base, utcnow
@@ -75,7 +75,13 @@ class Cart(Base):
     extra_allergens: Mapped[list] = mapped_column(JSON, default=list)
     required_diet: Mapped[str | None] = mapped_column(String, nullable=True)
     items: Mapped[list["CartItem"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
-    __table_args__ = (Index("ix_one_open_cart", "user_id", "status"),)
+    # Partial unique index, not just a lookup index: a user accumulates one Cart row
+    # per past order plus at most one "open" one, so the uniqueness only applies
+    # to the open row -- the DB itself, not just application logic, now rejects a
+    # concurrent second open cart for the same user.
+    __table_args__ = (Index("ix_one_open_cart_unique", "user_id", unique=True,
+                            sqlite_where=text("status = 'open'"),
+                            postgresql_where=text("status = 'open'")),)
 
 
 class CartItem(Base):

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..agent.graph import build_graph
+from ..agent.guard import is_strict_affirmation
 from ..agent.state import dump_state, load_state
 from ..core.db import SessionLocal, get_db
 from ..core.security import make_token
@@ -64,6 +65,12 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
     # A fresh, short-lived token per turn: the model never sees it, only the MCP client does.
     token = make_token(user.id, 1)
     state = load_state(convo.state_json, user_id=user.id, conversation_id=convo_id, token=token)
+    # The high-value ack may only be granted here, once per genuinely new incoming
+    # message -- never inside the agent's own same-request tool-call retry loop
+    # (graph.py), or a single pre-total "yes" could satisfy both the preview
+    # confirmation and the high-value ack before the user ever saw the total.
+    if state["high_value_ack_needed"] and not state["high_value_acked"] and is_strict_affirmation(body.message):
+        state["high_value_acked"] = True
     state["messages"].append(HumanMessage(content=body.message))
     graph = build_graph()
 

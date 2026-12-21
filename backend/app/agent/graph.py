@@ -10,7 +10,7 @@ from langgraph.graph import END, StateGraph
 
 from ..core.config import settings
 from . import mcp_client
-from .guard import allow_place_order, is_strict_affirmation
+from .guard import allow_place_order
 from .llm import build_llm, mcp_tool_to_schema
 from .state import AgentState
 
@@ -83,8 +83,12 @@ async def tools_node(state: AgentState) -> dict:
             allowed, reason = allow_place_order(awaiting_confirmation=awaiting, latest_user_message=latest_user_text,
                                                 high_value_ack_needed=hv_needed, high_value_acked=hv_acked)
             if not allowed:
-                if reason == "HIGH_VALUE_NOT_ACKED" and is_strict_affirmation(latest_user_text):
-                    hv_acked = True  # this "yes" counts as the high-value-specific ack for the next try
+                # No same-turn self-flip here: a high-value ack can only come from
+                # chat.py's pre-graph check on a genuinely later HumanMessage (see
+                # there). Flipping it off this call's own latest_user_text would let
+                # one "yes" satisfy both the preview confirmation and the high-value
+                # ack before the user ever saw the total -- the exact loophole this
+                # check exists to close.
                 out_messages.append(ToolMessage(
                     content=json.dumps({"ok": False, "error": {"code": reason,
                                                                "message": "blocked by tool_guard, not the model"}}),

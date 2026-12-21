@@ -13,7 +13,7 @@ from ..core.errors import ServiceError
 from ..models import Cart, Confirmation, Dish, Order, OrderEvent, OrderItem, Restaurant, User
 from . import constraints as C
 from .audit import write_audit
-from .cart import view_cart
+from .search import user_location
 from ..simulator.engine import schedule_next
 
 CANCELLABLE_STATUSES = {"PLACED", "ACCEPTED", "PREPARING"}
@@ -29,12 +29,15 @@ def _payload_hash(cart: Cart, total: int) -> str:
     return hashlib.sha256(f"{cart.id}:{cart.version}:{items}:{total}".encode()).hexdigest()
 
 
-def _revalidate(db: Session, user: User, cart: Cart) -> tuple[Restaurant, int]:
-    """Re-check open status, diet, allergens, budget. Returns (restaurant, total).
-    Raises ServiceError with a SPEC-section-6 reason code on any violation."""
+def _revalidate(db: Session, user: User, cart: Cart) -> tuple[Restaurant, int, int]:
+    """Re-check open status, city, diet, allergens, budget, ETA. Returns
+    (restaurant, total, eta_min). Raises ServiceError with a SPEC-section-6
+    reason code on any violation."""
     rest = db.get(Restaurant, cart.restaurant_id)
     if not rest or not C.restaurant_open(rest):
         raise ServiceError("RESTAURANT_CLOSED", "restaurant is closed")
+    if rest.city != user.city:
+        raise ServiceError("WRONG_CITY", f"{rest.id} is not in your city ({user.city})")
     c = C.effective(user, cart)
     dishes = {d.id: d for d in db.scalars(select(Dish).where(Dish.id.in_([i.dish_id for i in cart.items])))}
     total = 0
@@ -46,7 +49,11 @@ def _revalidate(db: Session, user: User, cart: Cart) -> tuple[Restaurant, int]:
         total += d.price * it.quantity
     if c.max_total is not None and total > c.max_total:
         raise ServiceError("BUDGET", f"total {total} exceeds budget {c.max_total}")
-    return rest, total
+    lat, lng = user_location(db, user)
+    eta = C.eta_minutes([dishes[it.dish_id].prep_minutes for it in cart.items], C.travel_minutes(lat, lng, rest))
+    if c.max_eta_min is not None and eta > c.max_eta_min:
+        raise ServiceError("ETA", f"eta {eta} exceeds requested {c.max_eta_min} minutes")
+    return rest, total, eta
 
 
 def preview_order(db: Session, user: User) -> dict:
@@ -54,11 +61,10 @@ def preview_order(db: Session, user: User) -> dict:
     if not cart or not cart.items:
         raise ServiceError("CART_EMPTY", "cart has no items")
     try:
-        _rest, total = _revalidate(db, user, cart)
+        _rest, total, eta = _revalidate(db, user, cart)
     except ServiceError as e:
         write_audit(user.id, "preview_order", "reject", e.code, {"cart_id": cart.id})
         raise
-    eta = view_cart(db, user)["eta_min"]
     token = secrets.token_urlsafe(32)
     conf = Confirmation(token_hash=_hash(token), user_id=user.id, cart_id=cart.id, cart_version=cart.version,
                         payload_hash=_payload_hash(cart, total), total=total, eta_min=eta or 0,
@@ -99,7 +105,7 @@ def place_order(db: Session, user: User, confirmation_id: str, acknowledge_high_
         reject("CONF_INVALID", "payload mismatch")
 
     try:
-        rest, total = _revalidate(db, user, cart)
+        rest, total, _eta = _revalidate(db, user, cart)
     except ServiceError as e:
         reject(e.code, e.message)
     if conf.requires_high_value_ack and not acknowledge_high_value:

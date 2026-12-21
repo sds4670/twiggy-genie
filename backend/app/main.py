@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from .api import auth, chat, orders
 from .core.config import settings
@@ -20,6 +20,14 @@ _current_mcp_route = None  # swapped on each startup; see mcp/server.py docstrin
 async def lifespan(app: FastAPI):
     global _current_mcp_route
     Base.metadata.create_all(engine)  # Alembic replaces this before deploy
+    if not settings.database_url.startswith("sqlite"):
+        # create_all only creates missing tables, never adds a constraint to one
+        # that already exists -- this backfills the partial unique index for any
+        # carts table that predates it. Idempotent, safe to run on every boot.
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_one_open_cart_unique "
+                "ON carts (user_id) WHERE status = 'open'"))
     with SessionLocal() as db:
         if not db.scalar(select(func.count()).select_from(Restaurant)):
             seed(db)

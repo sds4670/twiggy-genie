@@ -72,3 +72,41 @@ def test_two_confirmations_same_cart_gives_exactly_one_order(db):
         place_order(db, u, conf2["confirmation_id"])
     assert e.value.code == "CONF_STALE_CART"
     assert len(db.scalars(select(Order).where(Order.user_id == u.id)).all()) == 1
+
+
+def test_cross_city_item_rejected(db):
+    u = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        add_to_cart(db, u, dish_id="D0026", quantity=1)  # R002 is in Mumbai
+    assert e.value.code == "WRONG_CITY"
+
+
+def test_eta_over_requested_max_rejected_at_add_to_cart(db):
+    u = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1, request_max_eta=1)
+    assert e.value.code == "ETA"
+
+
+def test_eta_revalidated_at_preview_even_if_set_after_add(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    from app.models import Cart
+    cart = db.scalar(select(Cart).where(Cart.user_id == u.id, Cart.status == "open"))
+    cart.max_eta_min = 1  # tighten directly, bypassing add_to_cart's own check
+    db.commit()
+    with pytest.raises(ServiceError) as e:
+        preview_order(db, u)
+    assert e.value.code == "ETA"
+
+
+def test_db_rejects_second_open_cart_for_same_user(db):
+    from sqlalchemy.exc import IntegrityError
+    from app.models import Cart
+    u = make_user(db, city="Bengaluru")
+    db.add(Cart(user_id=u.id))
+    db.commit()
+    db.add(Cart(user_id=u.id))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()

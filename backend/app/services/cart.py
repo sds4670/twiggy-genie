@@ -2,6 +2,7 @@
 Request constraints persist on the cart (tighten-only for diet/allergens);
 single restaurant per cart; every mutation bumps version."""
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..core.errors import ServiceError
@@ -15,10 +16,16 @@ VALID_OPS = {"add", "set", "remove", "swap"}
 
 def get_or_create_cart(db: Session, user: User) -> Cart:
     cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open"))
-    if not cart:
-        cart = Cart(user_id=user.id)
-        db.add(cart)
+    if cart:
+        return cart
+    cart = Cart(user_id=user.id)
+    db.add(cart)
+    try:
         db.flush()
+    except IntegrityError:
+        # ix_one_open_cart_unique caught a concurrent create for this user.
+        db.rollback()
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open"))
     return cart
 
 
@@ -83,6 +90,9 @@ def add_to_cart(db: Session, user: User, *, dish_id: str, quantity: int = 1, ope
     rest = db.get(Restaurant, next(iter(rest_ids)))
     if not C.restaurant_open(rest):
         raise ServiceError("RESTAURANT_CLOSED", f"{rest.id} is closed")
+    if rest.city != user.city:
+        write_audit(user.id, "add_to_cart", "reject", "WRONG_CITY", {"dish_id": dish_id})
+        raise ServiceError("WRONG_CITY", f"{rest.id} is not in your city ({user.city})")
 
     c = C.effective(user, cart)
     total = 0
@@ -96,6 +106,12 @@ def add_to_cart(db: Session, user: User, *, dish_id: str, quantity: int = 1, ope
     if c.max_total is not None and total > c.max_total:
         write_audit(user.id, "add_to_cart", "reject", "BUDGET", {"dish_id": dish_id})
         raise ServiceError("BUDGET", f"cart total {total} exceeds budget {c.max_total}")
+    if c.max_eta_min is not None:
+        lat, lng = user_location(db, user)
+        eta = C.eta_minutes([dishes[did].prep_minutes for did in items], C.travel_minutes(lat, lng, rest))
+        if eta > c.max_eta_min:
+            write_audit(user.id, "add_to_cart", "reject", "ETA", {"dish_id": dish_id})
+            raise ServiceError("ETA", f"eta {eta} exceeds requested {c.max_eta_min} minutes")
 
     _apply(db, cart, items)
     cart.restaurant_id = rest.id
