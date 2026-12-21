@@ -6,10 +6,11 @@ Genie chat agent. India AI Open Round 2.
 See `ARCHITECTURE.md` for the design and trade-offs, `AI_USAGE.md` for the AI-usage log,
 and `SPEC.md` / `PLAN.md` for the full build log.
 
+**Live app**: https://twiggy-genie-frontend.onrender.com (free Render static site, built
+with `VITE_API_BASE_URL` pointed at the backend below).
 **Live backend**: https://twiggy-genie-backend-rmi5.onrender.com (free Render web
 service + free Postgres; may take ~30s to wake up from an idle sleep). MCP endpoint:
-https://twiggy-genie-backend-rmi5.onrender.com/mcp. The frontend is not deployed yet —
-run it locally against the live backend by setting `VITE_API_BASE_URL` to the URL above.
+https://twiggy-genie-backend-rmi5.onrender.com/mcp.
 
 ## Setup
 
