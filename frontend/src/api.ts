@@ -1,0 +1,111 @@
+import type { Cart, OrderStatus, User } from './types'
+
+const BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init.headers || {}),
+    },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new ApiError(res.status, body.detail || body.error?.message || res.statusText)
+  }
+  return res.json()
+}
+
+export interface AuthResult {
+  token: string
+  user: User
+}
+
+export function signup(body: {
+  email: string
+  password: string
+  city: string
+  diet: string
+  allergens?: string[]
+  budget?: number
+}): Promise<AuthResult> {
+  return request('/api/auth/signup', null, { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function login(body: { email: string; password: string }): Promise<AuthResult> {
+  return request('/api/auth/login', null, { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function evalToken(body: { city: string; diet: string; allergens?: string[]; budget?: number }):
+  Promise<{ token: string }> {
+  return request('/api/eval/token', null, { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function getProfile(token: string): Promise<User> {
+  return request('/api/profile', token)
+}
+
+export function trackOrder(token: string, orderId?: string): Promise<OrderStatus> {
+  const q = orderId ? `?order_id=${encodeURIComponent(orderId)}` : ''
+  return request(`/api/orders/track${q}`, token)
+}
+
+export function cancelOrder(token: string, orderId: string): Promise<OrderStatus> {
+  return request(`/api/orders/${orderId}/cancel`, token, { method: 'POST' })
+}
+
+export interface ChatEvent {
+  event: 'token' | 'tool_call_start' | 'tool_call_end' | 'cart' | 'done' | 'error'
+  data: Record<string, unknown>
+}
+
+/** Parses the backend's `event: X\ndata: {...}\n\n` SSE stream from a POST response. */
+export async function* streamChat(
+  token: string,
+  body: { message: string; conversation_id?: string },
+): AsyncGenerator<ChatEvent> {
+  const res = await fetch(`${BASE}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok || !res.body) {
+    const errBody = await res.json().catch(() => ({}))
+    throw new ApiError(res.status, errBody.detail || res.statusText)
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let sep
+    while ((sep = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, sep)
+      buffer = buffer.slice(sep + 2)
+      const eventLine = block.split('\n').find((l) => l.startsWith('event: '))
+      const dataLine = block.split('\n').find((l) => l.startsWith('data: '))
+      if (eventLine && dataLine) {
+        yield {
+          event: eventLine.slice('event: '.length).trim() as ChatEvent['event'],
+          data: JSON.parse(dataLine.slice('data: '.length)),
+        }
+      }
+    }
+  }
+}
+
+export function cartFromEvent(data: Record<string, unknown>): Cart {
+  return data as unknown as Cart
+}

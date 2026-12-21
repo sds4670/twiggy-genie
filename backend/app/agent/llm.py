@@ -11,4 +11,4 @@ def build_llm() -> ChatGoogleGenerativeAI:
 
 def mcp_tool_to_schema(tool) -> dict:
     """MCP `types.Tool` -> the OpenAI-style function schema `bind_tools` accepts."""
-    return {"name": tool.name, "description": tool.description or "", "parameters": tool.inputSchema}
+    return {"name": tool.name, "description": tool.description or "", "parameters": tool.input_schema}

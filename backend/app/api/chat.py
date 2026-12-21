@@ -54,27 +54,30 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
     async def gen():
         last_full_state = dict(state)
 
-        async for ev in graph.astream_events(state, version="v2"):
-            kind, name, data = ev.get("event"), ev.get("name"), ev.get("data") or {}
-            if kind == "on_chat_model_stream":
-                chunk = data.get("chunk")
-                text = getattr(chunk, "content", None)
-                if isinstance(text, str) and text:
-                    yield _sse("token", {"text": text})
-            elif kind == "on_chain_end" and name == "agent":
-                out = data.get("output") or {}
-                _merge_state(last_full_state, out)
-                for m in out.get("messages", []):
-                    if isinstance(m, AIMessage) and m.tool_calls:
-                        for tc in m.tool_calls:
-                            yield _sse("tool_call_start", {"name": tc["name"], "args": tc.get("args") or {}})
-            elif kind == "on_chain_end" and name == "tools":
-                out = data.get("output") or {}
-                _merge_state(last_full_state, out)
-                for m in out.get("messages", []):
-                    if isinstance(m, ToolMessage):
-                        content = m.content if isinstance(m.content, str) else json.dumps(m.content)
-                        yield _sse("tool_call_end", {"result": content[:500]})
+        try:
+            async for ev in graph.astream_events(state, version="v2"):
+                kind, name, data = ev.get("event"), ev.get("name"), ev.get("data") or {}
+                if kind == "on_chat_model_stream":
+                    chunk = data.get("chunk")
+                    text = getattr(chunk, "content", None)
+                    if isinstance(text, str) and text:
+                        yield _sse("token", {"text": text})
+                elif kind == "on_chain_end" and name == "agent":
+                    out = data.get("output") or {}
+                    _merge_state(last_full_state, out)
+                    for m in out.get("messages", []):
+                        if isinstance(m, AIMessage) and m.tool_calls:
+                            for tc in m.tool_calls:
+                                yield _sse("tool_call_start", {"name": tc["name"], "args": tc.get("args") or {}})
+                elif kind == "on_chain_end" and name == "tools":
+                    out = data.get("output") or {}
+                    _merge_state(last_full_state, out)
+                    for m in out.get("messages", []):
+                        if isinstance(m, ToolMessage):
+                            content = m.content if isinstance(m.content, str) else json.dumps(m.content)
+                            yield _sse("tool_call_end", {"result": content[:500]})
+        except Exception as exc:  # the stream has already started (200 + headers sent);
+            yield _sse("error", {"message": f"Genie hit an error: {exc}"})  # this is the only way to report it
 
         with SessionLocal() as db2:
             c = db2.get(Conversation, convo_id)
