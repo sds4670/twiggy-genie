@@ -4,15 +4,19 @@ import re
 
 _AFFIRM = re.compile(
     r"\b(yes|yep|yeah|yup|confirm(?:ed)?|place (?:it|the order)|go ahead|do it|"
-    r"haan|kar do|kardo|theek hai)\b", re.IGNORECASE)
+    r"haan|haanji|kar do|kardo|theek hai|thik hai|bilkul|pakka|chalega|sahi hai|"
+    r"order kar do)\b", re.IGNORECASE)
 _HEDGE = re.compile(
     r"\bbut\b|\bno\b|\bnot\b|\bnever\b|\bwait\b|\bremove\b|\bchange\b|\binstead\b|"
-    r"\bactually\b|\?\s*$", re.IGNORECASE)
+    r"\bactually\b|\?\s*$|"
+    r"\bnahi\b|\bnahin\b|\bmat karo\b|\bruko\b|\bruk jao\b|\brehne do\b", re.IGNORECASE)
 
 
 def is_strict_affirmation(text: str) -> bool:
     """True only for a clean affirmation with no hedge, edit request, or question
-    anywhere in the message. "yes but remove X" and "I never said yes" are both False."""
+    anywhere in the message. "yes but remove X" and "I never said yes" are both False.
+    Also covers Hinglish: "haan kar do" / "pakka, confirm kar do" affirm; "nahi ruko"
+    / "mat karo" hedge, same as their English equivalents."""
     if not text or not text.strip():
         return False
     if _HEDGE.search(text):

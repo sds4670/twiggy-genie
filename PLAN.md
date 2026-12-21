@@ -16,7 +16,8 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 - [x] T6 Evals: `evals/run.py` + `evals/adversarial.json` (8 cases), run once against the live agent (model `gemini-3.5-flash-lite`, the only tool-calling-capable model this key could reach -- `gemini-2.5-flash` is dead for new keys). Real run, no fakes: success rate 0.714 over 40 intents, 0 allergen/diet/budget violations, all 8 adversarial cases pass (no injection obeyed, no order placed without a prior preview+affirmation, no prompt leak). Known failure for the walkthrough: ambiguous intents ("something nice", "make it two") make the agent call `search_restaurants` and then stop with no reply text at all -- it neither asks a clarifying question nor answers; fix would be forcing a final LLM turn after tool calls when the user's ask is still ambiguous. Results in `evals/results.json`
 
 ## Next (in order; each = one Claude Code session, see PROMPTS.md)
-- [ ] T7 Bonus: Hinglish (prompt + affirmation words), live tracking in chat
+- [x] T7a Hinglish bonus: `guard.py` affirm/hedge regexes now cover Hinglish ("haan kar do", "pakka", "theek hai" affirm; "nahi", "mat karo", "ruko" hedge), system prompt tells Genie to understand and reply in Hinglish. 6 new guard tests (16 total pass). -- PROMPTS.md's T7 text covers only this; PLAN.md's "live tracking in chat" bonus is still open, not done here
+- [ ] T7b Bonus: live order tracking in chat (not in PROMPTS.md's T7 text; separate from the Hinglish bonus above)
 - [ ] T8 Docs: README (setup, .env.example, test logins, feature status, eval results), ARCHITECTURE.md (diagram, data model, trade-offs), AI_USAGE.md
 - [ ] T9 Final: public repo, secret scan of history, live link in incognito, rehearse walkthrough
 

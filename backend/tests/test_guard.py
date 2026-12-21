@@ -22,3 +22,13 @@ def test_allow_place_order_follows_affirmation(text, expected):
     assert allowed is expected
     if not expected:
         assert reason == "NOT_AFFIRMED"
+
+
+@pytest.mark.parametrize("text", ["pakka, order kar do", "theek hai chalega", "bilkul, sahi hai"])
+def test_hinglish_affirmation_is_strict(text):
+    assert is_strict_affirmation(text) is True
+
+
+@pytest.mark.parametrize("text", ["nahi, ruko", "mat karo abhi", "haan nahi, ruk jao"])
+def test_hinglish_hedge_blocks_affirmation(text):
+    assert is_strict_affirmation(text) is False
