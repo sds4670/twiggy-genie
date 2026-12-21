@@ -53,6 +53,8 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
 
     async def gen():
         last_full_state = dict(state)
+        tool_call_count = 0
+        usage = {"input_tokens": 0, "output_tokens": 0}
 
         try:
             async for ev in graph.astream_events(state, version="v2"):
@@ -66,8 +68,12 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                     out = data.get("output") or {}
                     _merge_state(last_full_state, out)
                     for m in out.get("messages", []):
-                        if isinstance(m, AIMessage) and m.tool_calls:
+                        if isinstance(m, AIMessage):
+                            for k, v in (m.usage_metadata or {}).items():
+                                if k in usage:
+                                    usage[k] += v
                             for tc in m.tool_calls:
+                                tool_call_count += 1
                                 yield _sse("tool_call_start", {"name": tc["name"], "args": tc.get("args") or {}})
                 elif kind == "on_chain_end" and name == "tools":
                     out = data.get("output") or {}
@@ -85,6 +91,6 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
             db2.commit()
             cart = view_cart(db2, db2.get(User, user.id))
         yield _sse("cart", cart)
-        yield _sse("done", {"conversation_id": convo_id})
+        yield _sse("done", {"conversation_id": convo_id, "tool_call_count": tool_call_count, "usage": usage})
 
     return StreamingResponse(gen(), media_type="text/event-stream")
