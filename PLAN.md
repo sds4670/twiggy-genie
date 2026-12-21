@@ -19,7 +19,7 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 - [x] T7a Hinglish bonus: `guard.py` affirm/hedge regexes now cover Hinglish ("haan kar do", "pakka", "theek hai" affirm; "nahi", "mat karo", "ruko" hedge), system prompt tells Genie to understand and reply in Hinglish. 6 new guard tests (16 total pass). -- PROMPTS.md's T7 text covers only this; PLAN.md's "live tracking in chat" bonus is still open, not done here
 - [ ] T7b Bonus: live order tracking in chat (not in PROMPTS.md's T7 text; separate from the Hinglish bonus above)
 - [x] T8 Docs: README.md (setup, eval token, MCP URL, feature status, real eval numbers from `evals/results.json`), ARCHITECTURE.md (diagram, data model, trade-offs, 25 km/h + city centroid + `is_open`-authoritative assumptions, known placement-proof limitation), AI_USAGE.md filled per-task
-- [ ] T9 Final: public repo, secret scan of history, live link in incognito, rehearse walkthrough
+- [~] T9 Final: secret scan clean, repo confirmed public -- BLOCKED on live URLs (never deployed, see below)
 
 ## Schedule
 | Day | Goal |
