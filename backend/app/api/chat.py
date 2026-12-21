@@ -32,6 +32,19 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
+def _text_of(content) -> str:
+    """Gemini's content comes back as a list of content-part dicts
+    (e.g. [{"type": "text", "text": "..."}]), not a plain string; a bare
+    isinstance(content, str) check silently drops every reply."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            p if isinstance(p, str) else p.get("text", "")
+            for p in content if isinstance(p, str) or (isinstance(p, dict) and p.get("type") == "text"))
+    return ""
+
+
 def _merge_state(full: dict, out: dict) -> None:
     """A node's streamed `output` carries only its delta (e.g. new messages, not the
     whole history) -- mirror add_messages' append semantics when folding it back in."""
@@ -70,8 +83,8 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                 kind, name, data = ev.get("event"), ev.get("name"), ev.get("data") or {}
                 if kind == "on_chat_model_stream":
                     chunk = data.get("chunk")
-                    text = getattr(chunk, "content", None)
-                    if isinstance(text, str) and text:
+                    text = _text_of(getattr(chunk, "content", None))
+                    if text:
                         await queue.put(_sse("token", {"text": text}))
                 elif kind == "on_chain_end" and name == "agent":
                     out = data.get("output") or {}

@@ -40,10 +40,20 @@ def _latest_user_text(state: AgentState) -> str:
 
 async def agent_node(state: AgentState) -> dict:
     llm = build_llm()
-    tools = await mcp_client.list_tool_schemas(state["token"])
-    bound = llm.bind_tools([mcp_tool_to_schema(t) for t in tools])
     messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
-    reply = await bound.ainvoke(messages)
+    over_budget = state.get("tool_call_count", 0) >= settings.agent_max_tool_calls
+    if over_budget:
+        # No tools bound: forces a plain-text reply instead of ending the turn
+        # silently once the tool-call budget for this turn is spent.
+        messages.append(SystemMessage(
+            "You have used all the tool calls available for this turn. Do not call "
+            "any more tools. Tell the user what you found so far, or ask them to "
+            "clarify, in plain text."))
+        reply = await llm.ainvoke(messages)
+    else:
+        tools = await mcp_client.list_tool_schemas(state["token"])
+        bound = llm.bind_tools([mcp_tool_to_schema(t) for t in tools])
+        reply = await bound.ainvoke(messages)
     return {"messages": [reply]}
 
 
@@ -109,7 +119,10 @@ def _route_after_agent(state: AgentState) -> str:
 
 
 def _route_after_tools(state: AgentState) -> str:
-    return END if state.get("tool_call_count", 0) >= settings.agent_max_tool_calls else "agent"
+    # Always give the agent one more turn, even over budget: agent_node itself
+    # unbinds the tools and forces a text-only reply in that case, so the user
+    # never gets a silent, empty turn just because the tool-call cap was hit.
+    return "agent"
 
 
 def build_graph():
