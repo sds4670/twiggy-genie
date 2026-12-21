@@ -6,6 +6,11 @@ Genie chat agent. India AI Open Round 2.
 See `ARCHITECTURE.md` for the design and trade-offs, `AI_USAGE.md` for the AI-usage log,
 and `SPEC.md` / `PLAN.md` for the full build log.
 
+**Live backend**: https://twiggy-genie-backend-rmi5.onrender.com (free Render web
+service + free Postgres; may take ~30s to wake up from an idle sleep). MCP endpoint:
+https://twiggy-genie-backend-rmi5.onrender.com/mcp. The frontend is not deployed yet —
+run it locally against the live backend by setting `VITE_API_BASE_URL` to the URL above.
+
 ## Setup
 
 Requires Python 3.11+, Node 20+, and a Postgres instance (SQLite is used automatically
@@ -69,7 +74,7 @@ drive the same commerce backend Genie uses.
 |---|---|
 | Commerce backend (cart/preview/place/track/cancel, concurrency-safe confirmation) | Done |
 | Order simulator (background lifecycle advancement) | Done |
-| MCP server, 8 tools at `/mcp` | Done (deploy to Render + MCP Inspector check still pending) |
+| MCP server, 8 tools at `/mcp` | Done, deployed and verified live with a real MCP client session |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
 | Frontend (chat, tool-call trace, cart panel, order tracking) | Done |
 | Evals (40 intents + 8 adversarial) | Done, see below |

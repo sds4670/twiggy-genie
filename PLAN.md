@@ -9,7 +9,7 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 ## Done (cont.)
 - [x] T1 Cart + preview/place/track/cancel services, audit, concurrency-safe placement (SPEC 6, 16) (21 tests pass)
 - [x] T2 Order simulator (persistent `next_transition_at`, SIM_SPEED, dev advance endpoint) (SPEC 11) (22 tests pass)
-- [x] T3 MCP server at exactly `/mcp` (8 tools, bearer auth via contextvar, Dockerfile/docker-compose/render.yaml) (SPEC 7) (23 tests pass) -- still needs: deploy to Render, verify in MCP Inspector
+- [x] T3 MCP server at exactly `/mcp` (8 tools, bearer auth via contextvar, Dockerfile/docker-compose/render.yaml) (SPEC 7) (23 tests pass) -- deployed and verified in T9, see below
 - [x] T4 Genie agent: LangGraph (Gemini), guard.py (code-level affirmation/high-value gate), MCP client to our own `/mcp`, state persisted per user+conversation, SSE `/api/chat` (SPEC 8, 9) (33 tests pass) -- verified end-to-end against a live server during T5 (fixed a real `inputSchema`/`input_schema` bug); needs a real GOOGLE_API_KEY for actual Gemini replies
 - [x] T5 Frontend: React+TS+Tailwind (Vite). Login/signup/guest, SSE chat with collapsible tool-call trace, live cart panel + confirm button, order tracking. Added thin `GET /api/orders/track` + `POST /api/orders/{id}/cancel` REST wrappers for the UI. Build passes, backend+frontend exercised together via curl against a live server (no browser tool available in this session to click through visually)
 
@@ -19,7 +19,7 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 - [x] T7a Hinglish bonus: `guard.py` affirm/hedge regexes now cover Hinglish ("haan kar do", "pakka", "theek hai" affirm; "nahi", "mat karo", "ruko" hedge), system prompt tells Genie to understand and reply in Hinglish. 6 new guard tests (16 total pass). -- PROMPTS.md's T7 text covers only this; PLAN.md's "live tracking in chat" bonus is still open, not done here
 - [ ] T7b Bonus: live order tracking in chat (not in PROMPTS.md's T7 text; separate from the Hinglish bonus above)
 - [x] T8 Docs: README.md (setup, eval token, MCP URL, feature status, real eval numbers from `evals/results.json`), ARCHITECTURE.md (diagram, data model, trade-offs, 25 km/h + city centroid + `is_open`-authoritative assumptions, known placement-proof limitation), AI_USAGE.md filled per-task
-- [~] T9 Final: secret scan clean, repo confirmed public -- BLOCKED on live URLs (never deployed, see below)
+- [x] T9 Final: secret scan clean, repo confirmed public, backend deployed to Render (free web service + free Postgres, created via Render's REST API with a key the user provided): https://twiggy-genie-backend-rmi5.onrender.com (health, `/api/eval/token`, `/mcp` with all 8 tools, and `/api/chat` end-to-end against real Gemini all verified live). Found and fixed a real bug during this verification: the SSE chat generator nested the MCP client's own anyio task group inside Starlette's StreamingResponse task group, which crashed every single live agent turn with an opaque "unhandled errors in a TaskGroup" -- fixed by running the graph-streaming work as its own asyncio.Task fed through a queue (see `backend/app/api/chat.py`). Frontend not yet deployed (no separate task for it in PROMPTS.md T9; still runs locally via `npm run dev`).
 
 ## Schedule
 | Day | Goal |
