@@ -1,7 +1,9 @@
 """SSE chat endpoint over the LangGraph agent: streams tokens, tool-call start/end
 events, and a final cart snapshot. State persists per user+conversation (`conversations`
 table), so a page reload or a different device can resume the thread."""
+import asyncio
 import json
+import logging
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
@@ -18,6 +20,7 @@ from ..services.cart import view_cart
 from .deps import current_user
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class ChatIn(BaseModel):
@@ -51,7 +54,13 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
     state["messages"].append(HumanMessage(content=body.message))
     graph = build_graph()
 
-    async def gen():
+    async def produce(queue: asyncio.Queue):
+        """Runs as its own top-level task, not nested inside Starlette's
+        StreamingResponse task group: the MCP client opens its own anyio task
+        group per call, and nesting that inside the response generator's task
+        raced with Starlette's disconnect-watcher task group and crashed every
+        turn with an opaque "unhandled errors in a TaskGroup" (see T9 deploy
+        notes). Decoupling onto an independent task fixed it."""
         last_full_state = dict(state)
         tool_call_count = 0
         usage = {"input_tokens": 0, "output_tokens": 0}
@@ -63,7 +72,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                     chunk = data.get("chunk")
                     text = getattr(chunk, "content", None)
                     if isinstance(text, str) and text:
-                        yield _sse("token", {"text": text})
+                        await queue.put(_sse("token", {"text": text}))
                 elif kind == "on_chain_end" and name == "agent":
                     out = data.get("output") or {}
                     _merge_state(last_full_state, out)
@@ -74,23 +83,39 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                                     usage[k] += v
                             for tc in m.tool_calls:
                                 tool_call_count += 1
-                                yield _sse("tool_call_start", {"name": tc["name"], "args": tc.get("args") or {}})
+                                await queue.put(_sse("tool_call_start",
+                                                     {"name": tc["name"], "args": tc.get("args") or {}}))
                 elif kind == "on_chain_end" and name == "tools":
                     out = data.get("output") or {}
                     _merge_state(last_full_state, out)
                     for m in out.get("messages", []):
                         if isinstance(m, ToolMessage):
                             content = m.content if isinstance(m.content, str) else json.dumps(m.content)
-                            yield _sse("tool_call_end", {"result": content[:500]})
+                            await queue.put(_sse("tool_call_end", {"result": content[:500]}))
         except Exception as exc:  # the stream has already started (200 + headers sent);
-            yield _sse("error", {"message": f"Genie hit an error: {exc}"})  # this is the only way to report it
+            logger.exception("agent turn failed")  # this is the only way to report it to the client
+            await queue.put(_sse("error", {"message": f"Genie hit an error: {exc}"}))
 
         with SessionLocal() as db2:
             c = db2.get(Conversation, convo_id)
             c.state_json = dump_state(last_full_state)
             db2.commit()
             cart = view_cart(db2, db2.get(User, user.id))
-        yield _sse("cart", cart)
-        yield _sse("done", {"conversation_id": convo_id, "tool_call_count": tool_call_count, "usage": usage})
+        await queue.put(_sse("cart", cart))
+        await queue.put(_sse("done", {"conversation_id": convo_id, "tool_call_count": tool_call_count,
+                                      "usage": usage}))
+        await queue.put(None)
+
+    async def gen():
+        queue: asyncio.Queue = asyncio.Queue()
+        task = asyncio.create_task(produce(queue))
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item
+        finally:
+            await task
 
     return StreamingResponse(gen(), media_type="text/event-stream")
