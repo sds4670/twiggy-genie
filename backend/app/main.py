@@ -8,20 +8,31 @@ from sqlalchemy import func, select
 from .api import auth
 from .core.config import settings
 from .core.db import Base, SessionLocal, engine
+from .mcp.server import build_mcp_route, build_server
 from .models import Dish, Restaurant
 from .seed import seed
 from .simulator.engine import run_background_loop
 
+_current_mcp_route = None  # swapped on each startup; see mcp/server.py docstring
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _current_mcp_route
     Base.metadata.create_all(engine)  # Alembic replaces this before deploy
     with SessionLocal() as db:
         if not db.scalar(select(func.count()).select_from(Restaurant)):
             seed(db)
+    mcp_server = build_server()
+    new_route = build_mcp_route(mcp_server)  # also populates mcp_server.session_manager
+    if _current_mcp_route in app.router.routes:
+        app.router.routes.remove(_current_mcp_route)
+    app.router.routes.append(new_route)
+    _current_mcp_route = new_route
     stop_event = asyncio.Event()
     task = asyncio.create_task(run_background_loop(stop_event))
-    yield
+    async with mcp_server.session_manager.run():
+        yield
     stop_event.set()
     await task
 

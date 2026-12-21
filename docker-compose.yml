@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: twiggy
+      POSTGRES_DB: twiggy
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twiggy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports: ["8000:8000"]
+    environment:
+      ENV: dev  # set to prod (and a real JWT_SECRET) for anything but local testing
+      DATABASE_URL: postgresql+psycopg://twiggy:twiggy@postgres:5432/twiggy
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-32-bytes-min!}
+      TRAVEL_SPEED_KMPH: "25"
+      ENFORCE_OPEN_HOURS: "false"
+      SIM_SPEED: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

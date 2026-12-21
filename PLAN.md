@@ -9,9 +9,9 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 ## Done (cont.)
 - [x] T1 Cart + preview/place/track/cancel services, audit, concurrency-safe placement (SPEC 6, 16) (21 tests pass)
 - [x] T2 Order simulator (persistent `next_transition_at`, SIM_SPEED, dev advance endpoint) (SPEC 11) (22 tests pass)
+- [x] T3 MCP server at exactly `/mcp` (8 tools, bearer auth via contextvar, Dockerfile/docker-compose/render.yaml) (SPEC 7) (23 tests pass) -- still needs: deploy to Render, verify in MCP Inspector
 
 ## Next (in order; each = one Claude Code session, see PROMPTS.md)
-- [ ] T3 MCP server `/mcp` (8 tools, bearer auth, Pydantic schemas) + deploy minimal backend by 23 Dec; check in MCP Inspector (SPEC 7)
 - [ ] T4 Genie agent: LangGraph, guard.py, persisted state, SSE chat (SPEC 8, 9)
 - [ ] T5 Frontend: chat, tool-call trace, live cart panel, confirm button, order tracking
 - [ ] T6 Evals: run 40 intents + small adversarial set, results table (SPEC 10, 15)
