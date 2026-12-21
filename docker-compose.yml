@@ -25,6 +25,8 @@ services:
       TRAVEL_SPEED_KMPH: "25"
       ENFORCE_OPEN_HOURS: "false"
       SIM_SPEED: "1"
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      AGENT_MCP_URL: http://localhost:8000/mcp
     depends_on:
       postgres:
         condition: service_healthy

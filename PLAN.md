@@ -10,9 +10,9 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 - [x] T1 Cart + preview/place/track/cancel services, audit, concurrency-safe placement (SPEC 6, 16) (21 tests pass)
 - [x] T2 Order simulator (persistent `next_transition_at`, SIM_SPEED, dev advance endpoint) (SPEC 11) (22 tests pass)
 - [x] T3 MCP server at exactly `/mcp` (8 tools, bearer auth via contextvar, Dockerfile/docker-compose/render.yaml) (SPEC 7) (23 tests pass) -- still needs: deploy to Render, verify in MCP Inspector
+- [x] T4 Genie agent: LangGraph (Gemini), guard.py (code-level affirmation/high-value gate), MCP client to our own `/mcp`, state persisted per user+conversation, SSE `/api/chat` (SPEC 8, 9) (33 tests pass) -- untested beyond guard.py per PROMPTS.md; needs a real GOOGLE_API_KEY to exercise end-to-end
 
 ## Next (in order; each = one Claude Code session, see PROMPTS.md)
-- [ ] T4 Genie agent: LangGraph, guard.py, persisted state, SSE chat (SPEC 8, 9)
 - [ ] T5 Frontend: chat, tool-call trace, live cart panel, confirm button, order tracking
 - [ ] T6 Evals: run 40 intents + small adversarial set, results table (SPEC 10, 15)
 - [ ] T7 Bonus: Hinglish (prompt + affirmation words), live tracking in chat

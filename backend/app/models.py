@@ -146,3 +146,13 @@ class AuditLog(Base):
     reason: Mapped[str] = mapped_column(String, default="")
     detail: Mapped[dict] = mapped_column(JSON, default=dict)  # redacted args only
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Conversation(Base):
+    """One Genie chat thread. `state_json` holds serialized messages plus the
+    confirmation/high-value flags tool_guard reads (see agent/state.py)."""
+    __tablename__ = "conversations"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    state_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

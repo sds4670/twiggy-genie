@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 
-from .api import auth
+from .api import auth, chat
 from .core.config import settings
 from .core.db import Base, SessionLocal, engine
 from .mcp.server import build_mcp_route, build_server
@@ -40,6 +40,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth.router, prefix="/api")
+app.include_router(chat.router, prefix="/api")
 if settings.env != "prod":
     from .api import dev
     app.include_router(dev.router, prefix="/api")
