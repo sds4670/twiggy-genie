@@ -16,6 +16,9 @@ class Settings:
     enforce_open_hours: bool = os.getenv("ENFORCE_OPEN_HOURS", "false").lower() == "true"
     high_value_threshold_inr: int = 2000
     eval_rate_limit_per_min: int = int(os.getenv("EVAL_RATE_LIMIT", "60"))
+    # Simulator: real seconds = simulated minutes * 60 / sim_speed. 1.0 = real-time, higher = faster demos.
+    sim_speed: float = float(os.getenv("SIM_SPEED", "1"))
+    sim_tick_seconds: float = float(os.getenv("SIM_TICK_SECONDS", "1"))
 
 
 settings = Settings()

@@ -14,6 +14,7 @@ from ..models import Cart, Confirmation, Dish, Order, OrderEvent, OrderItem, Res
 from . import constraints as C
 from .audit import write_audit
 from .cart import view_cart
+from ..simulator.engine import schedule_next
 
 CANCELLABLE_STATUSES = {"PLACED", "ACCEPTED", "PREPARING"}
 CONFIRMATION_TTL_MIN = 10
@@ -110,6 +111,7 @@ def place_order(db: Session, user: User, confirmation_id: str, acknowledge_high_
     for it in cart.items:
         d = dishes[it.dish_id]
         order.items.append(OrderItem(dish_id=d.id, name=d.name, quantity=it.quantity, unit_price=d.price))
+    schedule_next(order)
     db.add(order)
     db.flush()
     db.add(OrderEvent(order_id=order.id, status="PLACED"))
