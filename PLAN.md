@@ -6,9 +6,10 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
 - [x] Spec v0.2 (`SPEC.md`), dataset audit
 - [x] Day 1 scaffold: models, seed (8 injections flagged), auth, `/api/eval/token`, constraints, search/menu (15 tests pass)
 
+## Done (cont.)
+- [x] T1 Cart + preview/place/track/cancel services, audit, concurrency-safe placement (SPEC 6, 16) (21 tests pass)
+
 ## Next (in order; each = one Claude Code session, see PROMPTS.md)
-- [ ] T1 Cart + preview/place/track/cancel services, audit, concurrency-safe placement (SPEC 6, 16)
-  - Accept: add/set/remove/swap; constraints persisted on cart; preview gives confirmation id; stale/expired/used/wrong-user ids rejected; one order per cart; cancel only before OUT_FOR_DELIVERY; >2000 needs ack.
 - [ ] T2 Order simulator (persistent `next_transition_at`) (SPEC 11)
 - [ ] T3 MCP server `/mcp` (8 tools, bearer auth, Pydantic schemas) + deploy minimal backend by 23 Dec; check in MCP Inspector (SPEC 7)
 - [ ] T4 Genie agent: LangGraph, guard.py, persisted state, SSE chat (SPEC 8, 9)

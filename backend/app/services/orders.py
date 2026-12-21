@@ -1,0 +1,144 @@
+"""preview/place/track/cancel. place_order is the one transaction that must be
+concurrency-safe: lock cart row then confirmation row (fixed order), re-validate everything."""
+import hashlib
+import secrets
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..core.config import settings
+from ..core.db import utcnow
+from ..core.errors import ServiceError
+from ..models import Cart, Confirmation, Dish, Order, OrderEvent, OrderItem, Restaurant, User
+from . import constraints as C
+from .audit import write_audit
+from .cart import view_cart
+
+CANCELLABLE_STATUSES = {"PLACED", "ACCEPTED", "PREPARING"}
+CONFIRMATION_TTL_MIN = 10
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _payload_hash(cart: Cart, total: int) -> str:
+    items = sorted((i.dish_id, i.quantity) for i in cart.items)
+    return hashlib.sha256(f"{cart.id}:{cart.version}:{items}:{total}".encode()).hexdigest()
+
+
+def _revalidate(db: Session, user: User, cart: Cart) -> tuple[Restaurant, int]:
+    """Re-check open status, diet, allergens, budget. Returns (restaurant, total).
+    Raises ServiceError with a SPEC-section-6 reason code on any violation."""
+    rest = db.get(Restaurant, cart.restaurant_id)
+    if not rest or not C.restaurant_open(rest):
+        raise ServiceError("RESTAURANT_CLOSED", "restaurant is closed")
+    c = C.effective(user, cart)
+    dishes = {d.id: d for d in db.scalars(select(Dish).where(Dish.id.in_([i.dish_id for i in cart.items])))}
+    total = 0
+    for it in cart.items:
+        d = dishes[it.dish_id]
+        v = C.dish_violations(d, C.Constraints(c.diet, c.allergens))
+        if v:
+            raise ServiceError(v[0].split(":")[0], f"{d.id} violates {v[0]}")
+        total += d.price * it.quantity
+    if c.max_total is not None and total > c.max_total:
+        raise ServiceError("BUDGET", f"total {total} exceeds budget {c.max_total}")
+    return rest, total
+
+
+def preview_order(db: Session, user: User) -> dict:
+    cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open"))
+    if not cart or not cart.items:
+        raise ServiceError("CART_EMPTY", "cart has no items")
+    try:
+        _rest, total = _revalidate(db, user, cart)
+    except ServiceError as e:
+        write_audit(user.id, "preview_order", "reject", e.code, {"cart_id": cart.id})
+        raise
+    eta = view_cart(db, user)["eta_min"]
+    token = secrets.token_urlsafe(32)
+    conf = Confirmation(token_hash=_hash(token), user_id=user.id, cart_id=cart.id, cart_version=cart.version,
+                        payload_hash=_payload_hash(cart, total), total=total, eta_min=eta or 0,
+                        requires_high_value_ack=total > settings.high_value_threshold_inr,
+                        expires_at=utcnow() + timedelta(minutes=CONFIRMATION_TTL_MIN))
+    db.add(conf)
+    db.commit()
+    return {"confirmation_id": token, "expires_at": conf.expires_at, "total": total, "eta_min": eta,
+            "requires_high_value_ack": conf.requires_high_value_ack}
+
+
+def place_order(db: Session, user: User, confirmation_id: str, acknowledge_high_value: bool = False) -> dict:
+    peek = db.scalar(select(Confirmation).where(Confirmation.token_hash == _hash(confirmation_id)))
+    if not peek:
+        write_audit(user.id, "place_order", "reject", "CONF_INVALID")
+        raise ServiceError("CONF_INVALID", "unknown confirmation id")
+    if peek.user_id != user.id:
+        write_audit(user.id, "place_order", "reject", "CONF_WRONG_USER")
+        raise ServiceError("CONF_WRONG_USER", "confirmation belongs to another user")
+
+    cart = db.execute(select(Cart).where(Cart.id == peek.cart_id).with_for_update()).scalar_one()
+    conf = db.execute(select(Confirmation).where(Confirmation.id == peek.id).with_for_update()).scalar_one()
+
+    def reject(code: str, msg: str):
+        db.rollback()
+        write_audit(user.id, "place_order", "reject", code, {"cart_id": cart.id})
+        raise ServiceError(code, msg)
+
+    if conf.used_at is not None:
+        reject("CONF_USED", "confirmation already used")
+    if conf.expires_at < utcnow():
+        reject("CONF_EXPIRED", "confirmation expired")
+    if cart.status != "open":
+        reject("CONF_STALE_CART", "cart is no longer open")
+    if conf.cart_version != cart.version:
+        reject("CONF_STALE_CART", "cart changed since preview")
+    if conf.payload_hash != _payload_hash(cart, conf.total):
+        reject("CONF_INVALID", "payload mismatch")
+
+    try:
+        rest, total = _revalidate(db, user, cart)
+    except ServiceError as e:
+        reject(e.code, e.message)
+    if conf.requires_high_value_ack and not acknowledge_high_value:
+        reject("HIGH_VALUE_NO_ACK", "order total requires explicit high-value acknowledgement")
+
+    dishes = {d.id: d for d in db.scalars(select(Dish).where(Dish.id.in_([i.dish_id for i in cart.items])))}
+    order = Order(user_id=user.id, restaurant_id=rest.id, cart_id=cart.id, confirmation_id=conf.id,
+                  status="PLACED", total=conf.total, eta_min=conf.eta_min)
+    for it in cart.items:
+        d = dishes[it.dish_id]
+        order.items.append(OrderItem(dish_id=d.id, name=d.name, quantity=it.quantity, unit_price=d.price))
+    db.add(order)
+    db.flush()
+    db.add(OrderEvent(order_id=order.id, status="PLACED"))
+    conf.used_at = utcnow()
+    cart.status = "ordered"
+    db.commit()
+    return {"order_id": order.id, "status": order.status, "total": order.total, "eta_min": order.eta_min}
+
+
+def track_order(db: Session, user: User, order_id: str | None = None) -> dict:
+    if order_id:
+        order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.id))
+    else:
+        order = db.scalar(select(Order).where(Order.user_id == user.id).order_by(Order.placed_at.desc()))
+    if not order:
+        raise ServiceError("ORDER_NOT_FOUND", "no such order")
+    events = db.scalars(select(OrderEvent).where(OrderEvent.order_id == order.id).order_by(OrderEvent.at)).all()
+    return {"order_id": order.id, "status": order.status, "total": order.total, "eta_min": order.eta_min,
+            "placed_at": order.placed_at, "history": [{"status": e.status, "at": e.at} for e in events]}
+
+
+def cancel_order(db: Session, user: User, order_id: str) -> dict:
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.id))
+    if not order:
+        raise ServiceError("ORDER_NOT_FOUND", "no such order")
+    if order.status not in CANCELLABLE_STATUSES:
+        write_audit(user.id, "cancel_order", "reject", "NOT_CANCELLABLE", {"order_id": order_id})
+        raise ServiceError("NOT_CANCELLABLE", f"cannot cancel order in status {order.status}")
+    order.status = "CANCELLED"
+    db.add(OrderEvent(order_id=order.id, status="CANCELLED"))
+    db.commit()
+    return {"order_id": order.id, "status": order.status}
