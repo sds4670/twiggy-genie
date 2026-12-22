@@ -46,7 +46,10 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
       <div className="w-full max-w-sm rounded-xl border border-neutral-200 bg-white p-6 shadow-sm">
-        <h1 className="mb-1 text-xl font-semibold text-neutral-900">Twiggy x Genie</h1>
+        <h1 className="mb-1 flex items-baseline gap-1.5">
+          <span className="text-2xl font-bold tracking-tight text-neutral-900">twiggy</span>
+          <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Genie</span>
+        </h1>
         <p className="mb-5 text-sm text-neutral-500">Order food by chatting with Genie.</p>
 
         <div className="mb-4 flex rounded-lg bg-neutral-100 p-1 text-sm">
@@ -71,7 +74,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-500"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
           />
           <input
             type="password"
@@ -80,7 +83,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
             placeholder="Password (8+ chars)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-500"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
           />
           {mode === 'signup' && (
             <div className="flex gap-2">
@@ -108,7 +111,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-neutral-900 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="w-full rounded-lg bg-orange-600 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             {mode === 'login' ? 'Log in' : 'Create account'}
           </button>

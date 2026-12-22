@@ -48,6 +48,50 @@ export interface ToolCall {
   result?: string
 }
 
+/** Shapes of real `search_restaurants` / `get_menu` tool results (see
+ * backend/app/services/search.py) -- used to render structured result cards
+ * instead of parsing the model's free-text description. */
+export interface SearchDish {
+  dish_id: string
+  name: string
+  price: number
+  veg_type: string
+  jain_friendly: boolean
+  spice_level: number
+  allergens: string[]
+  prep_minutes: number
+  rating: number
+  eta_min: number
+}
+
+export interface SearchRestaurant {
+  restaurant_id: string
+  name: string
+  cuisine: string
+  rating: number
+  price_band: number
+  dishes: SearchDish[]
+}
+
+export interface SearchRestaurantsResult {
+  restaurants: SearchRestaurant[]
+}
+
+export interface MenuItem extends SearchDish {
+  available: boolean
+  eligible: boolean
+  blocked_reasons: string[]
+}
+
+export interface MenuResult {
+  restaurant_id: string
+  name: string
+  cuisine: string
+  rating: number
+  is_open: boolean
+  items: MenuItem[]
+}
+
 export interface ChatMessage {
   role: Role
   text: string

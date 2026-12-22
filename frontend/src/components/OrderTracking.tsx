@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError, cancelOrder, trackOrder } from '../api'
 import type { OrderStatus } from '../types'
+import { StatusTimeline } from './StatusTimeline'
 
 const CANCELLABLE = new Set(['PLACED', 'ACCEPTED', 'PREPARING'])
 
@@ -44,18 +45,12 @@ export function OrderTracking({ token }: { token: string }) {
       </div>
       {error && <p className="text-sm text-neutral-400">{error}</p>}
       {order && (
-        <div className="space-y-2 text-sm">
+        <div className="space-y-3 text-sm">
           <div className="flex justify-between">
-            <span className="font-medium text-neutral-800">{order.status}</span>
+            <span className="font-medium text-neutral-800">{order.status.replace(/_/g, ' ')}</span>
             <span className="text-neutral-500">Rs {order.total}</span>
           </div>
-          <ul className="space-y-0.5 text-xs text-neutral-400">
-            {order.history.map((h, i) => (
-              <li key={i}>
-                {h.status} - {new Date(h.at).toLocaleTimeString()}
-              </li>
-            ))}
-          </ul>
+          <StatusTimeline status={order.status} />
           {CANCELLABLE.has(order.status) && (
             <button onClick={cancel} disabled={busy} className="text-xs text-red-600 hover:underline">
               Cancel order

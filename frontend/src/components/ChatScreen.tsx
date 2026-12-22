@@ -1,15 +1,19 @@
 import { useRef, useState } from 'react'
 import { cartFromEvent, streamChat } from '../api'
+import { MessageText } from '../lib/markdown'
 import type { Cart, ChatMessage, User } from '../types'
 import { CartPanel } from './CartPanel'
 import { OrderTracking } from './OrderTracking'
+import { ResultCards } from './ResultCards'
 import { ToolCallTrace } from './ToolCallTrace'
+import { VoiceButton } from './VoiceButton'
 
 export function ChatScreen({ token, user, onLogout }: { token: string; user: User; onLogout: () => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [cart, setCart] = useState<Cart | null>(null)
+  const [mobileTab, setMobileTab] = useState<'chat' | 'orders'>('chat')
   const conversationId = useRef<string | undefined>(undefined)
 
   async function send(text: string) {
@@ -55,9 +59,14 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
     <div className="flex min-h-screen flex-col bg-neutral-50">
       <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-4 py-3">
         <div>
-          <h1 className="text-sm font-semibold text-neutral-900">Twiggy x Genie</h1>
+          <h1 className="flex items-baseline gap-1.5">
+            <span className="text-lg font-bold tracking-tight text-neutral-900">twiggy</span>
+            <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              Genie
+            </span>
+          </h1>
           <p className="text-xs text-neutral-400">
-            {user.name || user.email} - {user.city} - {user.diet}
+            {user.name || user.email} &middot; {user.city} &middot; {user.diet}
           </p>
         </div>
         <button onClick={onLogout} className="text-xs text-neutral-400 hover:text-neutral-600">
@@ -65,8 +74,28 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
         </button>
       </header>
 
-      <div className="mx-auto flex w-full max-w-5xl flex-1 gap-4 p-4">
-        <div className="flex flex-1 flex-col rounded-xl border border-neutral-200 bg-white">
+      <div className="flex border-b border-neutral-200 bg-white md:hidden">
+        {(['chat', 'orders'] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setMobileTab(tab)}
+            className={
+              'flex-1 border-b-2 py-2 text-sm font-medium ' +
+              (mobileTab === tab ? 'border-orange-600 text-orange-600' : 'border-transparent text-neutral-400')
+            }
+          >
+            {tab === 'chat' ? 'Chat' : `Cart${cart?.items.length ? ` (${cart.items.length})` : ''} & Orders`}
+          </button>
+        ))}
+      </div>
+
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-4 md:flex-row">
+        <div
+          className={
+            'flex-1 flex-col rounded-xl border border-neutral-200 bg-white md:flex ' +
+            (mobileTab === 'chat' ? 'flex' : 'hidden')
+          }
+        >
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {messages.length === 0 && (
               <p className="text-sm text-neutral-400">
@@ -77,12 +106,19 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
               <div key={i} className={m.role === 'user' ? 'text-right' : 'text-left'}>
                 <div
                   className={
-                    'inline-block max-w-[80%] rounded-xl px-3 py-2 text-sm whitespace-pre-wrap text-left ' +
+                    'inline-block max-w-[85%] rounded-xl px-3 py-2 text-sm text-left ' +
                     (m.role === 'user' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-800')
                   }
                 >
-                  {m.text || (m.role === 'assistant' && busy && i === messages.length - 1 ? '...' : '')}
+                  {m.text ? (
+                    <MessageText text={m.text} />
+                  ) : m.role === 'assistant' && busy && i === messages.length - 1 ? (
+                    '...'
+                  ) : (
+                    ''
+                  )}
                 </div>
+                {m.role === 'assistant' && <ResultCards calls={m.toolCalls} />}
                 {m.role === 'assistant' && <ToolCallTrace calls={m.toolCalls} />}
               </div>
             ))}
@@ -99,20 +135,21 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
               onChange={(e) => setInput(e.target.value)}
               placeholder="Message Genie..."
               disabled={busy}
-              className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-500"
+              className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
             />
+            <VoiceButton disabled={busy} onResult={(text) => setInput((v) => (v ? `${v} ${text}` : text))} />
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             >
               Send
             </button>
           </form>
         </div>
 
-        <div className="hidden w-72 shrink-0 space-y-4 md:block">
-          <CartPanel cart={cart} busy={busy} onConfirm={() => send('Yes, place the order.')} />
+        <div className={'w-full shrink-0 space-y-4 md:block md:w-72 ' + (mobileTab === 'orders' ? 'block' : 'hidden')}>
+          <CartPanel cart={cart} busy={busy} onConfirm={() => send('Yes, place the order.')} onAdjust={send} />
           <OrderTracking token={token} />
         </div>
       </div>
