@@ -1,6 +1,7 @@
 """The agent is just another MCP client of our own /mcp server -- it never calls
 services directly, so the guard and the server's own re-validation are the only
 things standing between the LLM and a real order (CLAUDE.md #8)."""
+import asyncio
 from contextlib import asynccontextmanager
 
 import httpx
@@ -20,9 +21,23 @@ async def mcp_session(token: str):
                 yield session
 
 
+# The 8 tool schemas never change at runtime (CLAUDE.md #2: exactly 8 fixed tools),
+# so agent_node calling list_tool_schemas on every single LLM round-trip was opening
+# a whole new MCP session (HTTP connect + streamable-http handshake + initialize)
+# just to re-fetch the same list -- cache it process-wide after the first real fetch.
+_tool_schema_cache: list[types.Tool] | None = None
+_cache_lock = asyncio.Lock()
+
+
 async def list_tool_schemas(token: str) -> list[types.Tool]:
-    async with mcp_session(token) as session:
-        return (await session.list_tools()).tools
+    global _tool_schema_cache
+    if _tool_schema_cache is not None:
+        return _tool_schema_cache
+    async with _cache_lock:
+        if _tool_schema_cache is None:
+            async with mcp_session(token) as session:
+                _tool_schema_cache = (await session.list_tools()).tools
+    return _tool_schema_cache
 
 
 async def call_tool(token: str, name: str, args: dict) -> dict:

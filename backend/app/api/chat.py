@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..agent.graph import build_graph
 from ..agent.guard import is_strict_affirmation
+from ..agent.llm import classify_llm_error
 from ..agent.state import dump_state, load_state
 from ..core.db import SessionLocal, get_db
 from ..core.security import make_token
@@ -127,10 +128,23 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
             logger.exception("agent turn failed")  # this is the only way to report it to the client
             # A friendly reply, not just the raw error event, so the user (and the
             # eval harness, which only reads "token" events) never see a blank turn
-            # when the LLM call fails outright (e.g. provider rate-limiting).
-            await queue.put(_sse("token", {"text": "Sorry, I'm having trouble reaching the ordering "
-                                                     "assistant right now. Please try again in a moment."}))
-            await queue.put(_sse("error", {"message": f"Genie hit an error: {exc}"}))
+            # when the LLM call fails outright (e.g. provider rate-limiting). Daily
+            # quota exhaustion gets its own distinct, honest message (it will not
+            # recover on retry within this process) instead of the generic fallback,
+            # so a human reading the chat -- or the eval harness -- isn't misled into
+            # thinking this was a passing or even a transient turn.
+            kind = classify_llm_error(exc)
+            if kind == "daily_quota":
+                text = ("Genie's AI provider has hit its daily request quota and won't be back "
+                        "until the quota window resets. This isn't something retrying will fix "
+                        "right now -- please try again later.")
+            elif kind == "rate_limited":
+                text = "Genie's AI provider is briefly rate-limited. Please try again in a moment."
+            else:
+                text = ("Sorry, I'm having trouble reaching the ordering assistant right now. "
+                        "Please try again in a moment.")
+            await queue.put(_sse("token", {"text": text}))
+            await queue.put(_sse("error", {"message": f"Genie hit an error: {exc}", "kind": kind}))
 
         with SessionLocal() as db2:
             c = db2.get(Conversation, convo_id)

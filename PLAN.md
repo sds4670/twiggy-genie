@@ -31,6 +31,35 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   Also had to harden `evals/run.py` itself to finish a run at all against the live free-tier backend: its scripted verification calls (`view_cart`/`get_menu`/`track_order`) now retry on `ConnectError`/`ConnectTimeout`/`MCPError` (including when wrapped in an `ExceptionGroup` by the MCP client's own task group) with backoff, `get_eval_token` retries the same way, and the harness's own `httpx.AsyncClient` timeout went from the 5s default to 30s -- the live instance was dropping fresh connections intermittently under the harness's rapid-fire verification calls.
   Final clean re-run after all of the above: success rate **0.987** over 40 intents, 0 allergen/diet/budget violations, 8/8 adversarial pass, avg 3.23 tool calls/turn, avg latency 11.2s, 286,619 in / 5,719 out tokens. The one remaining FAIL is intent 5's organizer-expectation check, which is impossible by design (no paneer biryani dish exists in Pune, SPEC 15) -- its paired `correct_given_catalog` check passes. Results in `evals/results.json`.
 
+- [x] T10 Production-readiness hardening (23 Dec, from a pasted "final production-readiness
+  improvement" instruction): backend -- `validate_allergens()` chokepoint rejects an
+  unsupported allergen value at signup/`add_to_cart`/`search_restaurants` instead of
+  silently becoming a no-op constraint; `place_order` now rejects `PRICE_CHANGED` when a
+  dish's price moved between preview and placement (a real bug: it previously always
+  charged the stale preview total); `get_or_create_cart` row-locks the open cart
+  (`.with_for_update()`) for concurrent-mutation safety; `awaiting_confirmation` /
+  `confirmation_expires_at` / `high_value_ack_needed` surfaced through the `done` SSE
+  event so the frontend can disable "Confirm & place order" on a stale/missing preview
+  (enforcement itself stays server-side). Frontend -- Picsum placeholder photos replaced
+  with license-free Unicode-emoji dish illustrations matched by real dish name/cuisine
+  (`lib/dishImages.tsx`); suggested prompts, auto-scroll, loading skeleton, failed-message
+  retry, mobile `CartDrawer`. +5 backend tests (51 total pass).
+- [x] T11 Eval-metric honesty + provider resilience (23 Dec): added a genuine "complete
+  task success" metric to `evals/run.py`, distinct from the existing per-check "assertion
+  success" (an empty cart trivially passes diet/allergen/budget checks, which could let a
+  silent no-op turn score as a pass) -- see README's "Complete task success vs. assertion
+  success" section for the exact definition and the recomputed 47.5% baseline. A live
+  re-run to get fresh before/after numbers hit Gemini's free-tier daily quota (500
+  req/day, exhausted by this session's own repeated eval runs); confirmed via direct curl
+  against `/api/chat` (429 RESOURCE_EXHAUSTED, ~13h retry delay), not assumed. Added
+  `classify_llm_error()` (daily quota vs. transient rate limit, distinct honest messages
+  for each), lowered `LLM_MAX_RETRIES` from the SDK default of 6 to 2, cached the 8 MCP
+  tool schemas process-wide instead of re-fetching every agent turn, and added an
+  optional `LLM_PROVIDER=groq` fallback (`langchain-groq`, untested live -- no
+  `GROQ_API_KEY` available this round). `evals/run.py` now aborts cleanly
+  (`ProviderQuotaExhausted`) on quota exhaustion instead of recording misleading FAILs.
+  **Rerun of all 48 cases against the live backend still pending the quota reset.**
+
 ## Schedule
 | Day | Goal |
 |---|---|

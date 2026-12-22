@@ -105,6 +105,28 @@ path as any other MCP client.
   traffic, one process) a separate job runner would be infrastructure the project doesn't
   need yet; `SIM_SPEED`/`SIM_TICK_SECONDS` exist specifically so a demo doesn't have to
   wait through real delivery times.
+- **LLM provider is swappable (Gemini default, Groq fallback), behind one factory
+  function** (`agent/llm.py: build_llm()`). `graph.py` only ever calls
+  `bind_tools()`/`ainvoke()` on whatever `build_llm()` returns, so neither the graph nor
+  `guard.py` know or care which provider is live. Chosen because Gemini's free tier caps
+  at 500 requests/day — on a demo project with no paid-service budget, a single bad eval
+  run (or a live demo on a busy day) can burn through that; Groq's own free tier is a
+  second, independent quota to fall back on via `LLM_PROVIDER=groq` + `GROQ_API_KEY`,
+  not because either provider is better on quality.
+- **429 errors are classified before being surfaced**, not just retried blindly
+  (`agent/llm.py: classify_llm_error`). A daily-quota cap (the free tier's
+  "requests-per-day" limit) will not recover by retrying inside the same request — it
+  only recovers when the day's quota window rolls over — so it gets a distinct,
+  honest message and `LLM_MAX_RETRIES` is kept low (2, not the SDK's default of 6) so a
+  doomed call fails fast instead of eating latency on retries that cannot succeed. A
+  transient per-minute rate limit gets a different, "try again shortly" message, since
+  that one genuinely might succeed moments later.
+- **MCP tool schemas are cached process-wide** (`agent/mcp_client.py`), not re-fetched
+  on every agent turn. The 8 tool names and schemas are fixed by CLAUDE.md invariant #2
+  and never change at runtime, so re-opening a full MCP session (HTTP connect +
+  streamable-http handshake + `initialize`) just to re-read the same list on every single
+  LLM round-trip was pure overhead; one process-wide cache, filled on first use, removes
+  it without risking staleness (there is nothing for it to go stale against).
 - **Known, documented limit**: the backend cannot cryptographically prove a human typed
   "yes" — an external MCP client could in principle script `preview_order` immediately
   followed by `place_order` with a captured confirmation id. The mitigations actually in

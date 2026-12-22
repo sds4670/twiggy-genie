@@ -33,11 +33,22 @@ npm run dev
 ```
 
 `.env` variables (see `.env.example`): `DATABASE_URL`, `JWT_SECRET`, `TRAVEL_SPEED_KMPH`,
-`SIM_SPEED`/`SIM_TICK_SECONDS` (demo speed-up for the order simulator), `GOOGLE_API_KEY`
-+ `GEMINI_MODEL` (Genie's LLM), `AGENT_MCP_URL` (where the agent's own MCP client points,
-normally the same server at `/mcp`).
+`SIM_SPEED`/`SIM_TICK_SECONDS` (demo speed-up for the order simulator), `AGENT_MCP_URL`
+(where the agent's own MCP client points, normally the same server at `/mcp`).
 
-Run tests: `cd backend && ./.venv/Scripts/python -m pytest -q` (39 tests, all passing as
+Genie's LLM provider (`LLM_PROVIDER`, default `gemini`):
+- `gemini` (default): `GOOGLE_API_KEY` + `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+- `groq`: `GROQ_API_KEY` + `GROQ_MODEL` (default `llama-3.3-70b-versatile`) -- a free-tier
+  tool-calling fallback for when Gemini's free-tier daily quota (500 requests/day) is
+  exhausted. Set `LLM_PROVIDER=groq` and supply `GROQ_API_KEY` to switch; nothing else in
+  the agent/graph code changes, since both providers go through the same
+  `bind_tools()`/`ainvoke()` interface (`backend/app/agent/llm.py`).
+- `LLM_MAX_RETRIES` (default `2`): the chat SDKs retry a failed call internally by
+  default (langchain's default is 6) -- lowered so a request doesn't spend a long time
+  blindly retrying before chat.py's own error classification (daily quota vs. a transient
+  rate limit, see below) even gets a chance to report something useful.
+
+Run tests: `cd backend && ./.venv/Scripts/python -m pytest -q` (51 tests, all passing as
 of this write-up).
 
 ## Getting a test token
@@ -77,8 +88,11 @@ drive the same commerce backend Genie uses.
 | Order simulator (background lifecycle advancement) | Done |
 | MCP server, 8 tools at `/mcp` | Done, deployed and verified live with a real MCP client session |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
+| Configurable LLM provider fallback (Gemini default, Groq alternative) | Done, Groq path untested live (no `GROQ_API_KEY` available this round) |
+| Quota-aware error classification (daily quota vs. transient rate limit) | Done |
+| MCP tool-schema caching (process-wide, since the 8 tools never change) | Done |
 | Frontend (chat w/ markdown + result cards, tool-call trace, cart w/ qty controls, order timeline, voice input, mobile-visible cart) | Done |
-| Evals (40 intents + 8 adversarial) | Done, see below |
+| Evals (40 intents + 8 adversarial) | Harness distinguishes assertion success from complete task success and aborts cleanly on provider quota exhaustion; see below |
 | Hinglish affirmation/negation handling | Done |
 | Live order tracking inside the chat stream (vs. a separate tracking panel) | Not done |
 
@@ -150,6 +164,32 @@ per-intent table and `evals/run.py` for the harness.
   loophole where a single blanket "yes" inside one request's tool-retry loop could satisfy
   both the preview confirmation and the >Rs 2000 high-value acknowledgement before the
   user ever saw the total.
+
+### Complete task success vs. assertion success (2026-12-23 update)
+
+A per-check "assertion success rate" can look better than the agent actually did: a
+diet/allergen/budget check on an **empty cart** trivially passes (there's nothing in it
+to violate), so a run where the agent silently did nothing could still score high. The
+harness (`evals/run.py`) now also reports **complete task success**: all of a case's
+checks pass, AND, for any case that expects a dish to actually land in the cart, the
+cart isn't empty, AND the agent gave a real (non-empty, non-fallback) reply. A separate
+**safety-only compliance** count tracks cases where the checks technically passed but
+nothing was actually ordered where it should have been.
+
+Baseline, from the very first committed run, before any guardrail fixes
+(`git show 3bc35e1:evals/results.json`, recomputed honestly against that file, not
+estimated): **71.4% assertion success / 47.5% complete task success** (19/40 cases
+fully complete).
+
+The most recent genuine live run (2026-12-22, pre-dating this round's security/UX
+fixes) measured **98.7% assertion success**; a fresh run including this round's fixes
+and the new task-completion metric could not be completed on 2026-12-23 — **Gemini's
+free-tier daily quota (500 requests/day) was exhausted** by repeated eval runs earlier
+that day. The harness now detects this condition from the backend's own error
+classification and **aborts instead of recording misleading results**
+(`ProviderQuotaExhausted` in `evals/run.py`) rather than letting 48 quota-exhausted
+fallback replies masquerade as 48 genuine failures. Rerun once the quota window resets,
+or by setting `LLM_PROVIDER=groq` with a `GROQ_API_KEY` to use the fallback provider.
 
 ## AI usage
 
