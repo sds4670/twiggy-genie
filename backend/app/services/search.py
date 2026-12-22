@@ -37,6 +37,8 @@ def search_restaurants(db: Session, user: User, *, query: str | None = None,
                        spice_level: int | None = None, diet: str | None = None,
                        exclude_allergens=(), city: str | None = None, limit: int = 5,
                        cart=None) -> dict:
+    if exclude_allergens:
+        exclude_allergens = C.validate_allergens(exclude_allergens)
     c = C.effective(user, cart, request_diet=diet, request_allergens=exclude_allergens,
                     request_max_total=max_total, request_max_eta=max_eta_min)
     lat, lng = user_location(db, user)

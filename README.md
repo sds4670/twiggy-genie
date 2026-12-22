@@ -82,6 +82,19 @@ drive the same commerce backend Genie uses.
 | Hinglish affirmation/negation handling | Done |
 | Live order tracking inside the chat stream (vs. a separate tracking panel) | Not done |
 
+## Dish "photos"
+
+Dish cards show a category illustration, not a real photo of the dish or
+restaurant (the dataset has no photos, and every free keyless food-image API
+we checked — Foodish, `source.unsplash.com`, Pexels/Pixabay — was dead or
+required an API key at the time of writing). Each card renders one of 10
+standard Unicode emoji, chosen by matching the dish's real name/cuisine
+(`frontend/src/lib/dishImages.tsx`) against keyword and cuisine rules drawn
+directly from `data/dishes.json`/`data/restaurants.json`. Emoji are rendered
+by the user's own OS/browser font, so there is no downloaded asset, no
+license, nothing to cache or lazy-load, and no risk of misrepresenting a
+dish or restaurant.
+
 ## Eval results (honest, one real run)
 
 Model: `gemini-3.5-flash-lite` (the key available for this run could not reach

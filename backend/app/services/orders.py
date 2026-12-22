@@ -108,6 +108,11 @@ def place_order(db: Session, user: User, confirmation_id: str, acknowledge_high_
         rest, total, _eta = _revalidate(db, user, cart)
     except ServiceError as e:
         reject(e.code, e.message)
+    if total != conf.total:
+        # A dish price can change between preview and placement without the
+        # cart itself changing (no version bump) -- never silently charge a
+        # different amount than what was previewed and confirmed.
+        reject("PRICE_CHANGED", f"total is now {total}, was {conf.total} at preview -- get a new preview")
     if conf.requires_high_value_ack and not acknowledge_high_value:
         reject("HIGH_VALUE_NO_ACK", "order total requires explicit high-value acknowledgement")
 

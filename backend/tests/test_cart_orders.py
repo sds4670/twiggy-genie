@@ -100,6 +100,26 @@ def test_eta_revalidated_at_preview_even_if_set_after_add(db):
     assert e.value.code == "ETA"
 
 
+def test_price_change_after_preview_rejected(db):
+    from app.models import Dish
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    dish = db.get(Dish, SAFE_DISH)
+    dish.price += 50  # changes without touching the cart, so cart_version stays the same
+    db.commit()
+    with pytest.raises(ServiceError) as e:
+        place_order(db, u, conf["confirmation_id"])
+    assert e.value.code == "PRICE_CHANGED"
+
+
+def test_unsupported_allergen_rejected_at_add_to_cart(db):
+    u = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1, request_allergens=["chocolate"])
+    assert e.value.code == "UNSUPPORTED_ALLERGEN"
+
+
 def test_db_rejects_second_open_cart_for_same_user(db):
     from sqlalchemy.exc import IntegrityError
     from app.models import Cart

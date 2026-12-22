@@ -138,8 +138,16 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
             db2.commit()
             cart = view_cart(db2, db2.get(User, user.id))
         await queue.put(_sse("cart", cart))
-        await queue.put(_sse("done", {"conversation_id": convo_id, "tool_call_count": tool_call_count,
-                                      "usage": usage}))
+        await queue.put(_sse("done", {
+            "conversation_id": convo_id, "tool_call_count": tool_call_count, "usage": usage,
+            # Lets the UI disable "confirm & place order" unless a preview is
+            # actually outstanding and not yet expired -- the real gate is
+            # still server-side (orders.py place_order), this is just so the
+            # button doesn't invite a click that will silently no-op.
+            "awaiting_confirmation": last_full_state.get("awaiting_confirmation", False),
+            "confirmation_expires_at": last_full_state.get("confirmation_expires_at"),
+            "high_value_ack_needed": last_full_state.get("high_value_ack_needed", False),
+        }))
         await queue.put(None)
 
     async def gen():

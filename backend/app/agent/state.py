@@ -16,19 +16,20 @@ class AgentState(TypedDict):
     token: str
     awaiting_confirmation: bool
     last_confirmation_id: str | None
+    confirmation_expires_at: str | None
     high_value_ack_needed: bool
     high_value_acked: bool
     tool_call_count: int
 
 
-_PERSISTED_FLAGS = ("awaiting_confirmation", "last_confirmation_id",
+_PERSISTED_FLAGS = ("awaiting_confirmation", "last_confirmation_id", "confirmation_expires_at",
                     "high_value_ack_needed", "high_value_acked")
 
 
 def new_state(*, user_id: str, conversation_id: str, token: str) -> AgentState:
     return {
         "messages": [], "user_id": user_id, "conversation_id": conversation_id, "token": token,
-        "awaiting_confirmation": False, "last_confirmation_id": None,
+        "awaiting_confirmation": False, "last_confirmation_id": None, "confirmation_expires_at": None,
         "high_value_ack_needed": False, "high_value_acked": False, "tool_call_count": 0,
     }
 

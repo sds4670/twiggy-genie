@@ -104,13 +104,16 @@ async def tools_node(state: AgentState) -> dict:
 
         if name == "add_to_cart" and result.get("ok"):
             awaiting, hv_needed, hv_acked = False, False, False  # any cart edit invalidates the preview
+            updates["confirmation_expires_at"] = None
         elif name == "preview_order" and result.get("ok"):
             data = result.get("data") or {}
             awaiting = True
             updates["last_confirmation_id"] = data.get("confirmation_id")
+            updates["confirmation_expires_at"] = str(data.get("expires_at")) if data.get("expires_at") else None
             hv_needed, hv_acked = bool(data.get("requires_high_value_ack")), False
         elif name == "place_order" and result.get("ok"):
             awaiting, hv_needed, hv_acked = False, False, False
+            updates["confirmation_expires_at"] = None
 
     updates.update(messages=out_messages, tool_call_count=count, awaiting_confirmation=awaiting,
                    high_value_ack_needed=hv_needed, high_value_acked=hv_acked)

@@ -10,7 +10,8 @@ from ..core.config import settings
 from ..core.db import get_db
 from ..core.security import RateLimiter, hash_password, make_token, verify_password
 from ..models import Restaurant, User
-from ..services.constraints import norm_allergen, norm_diet
+from ..core.errors import ServiceError
+from ..services.constraints import norm_diet, validate_allergens
 from .deps import current_user
 
 router = APIRouter()
@@ -45,7 +46,10 @@ class Profile(BaseModel):
     @field_validator("allergens")
     @classmethod
     def _allergens(cls, v):
-        return sorted({norm_allergen(a) for a in v if a.strip()})
+        try:
+            return validate_allergens(v)
+        except ServiceError as e:
+            raise ValueError(e.message) from e
 
     @field_validator("city")
     @classmethod

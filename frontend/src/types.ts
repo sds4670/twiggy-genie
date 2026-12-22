@@ -26,6 +26,15 @@ export interface Cart {
   eta_min: number | null
 }
 
+/** Surfaced from the agent's own state (see backend AgentState) purely so the
+ * UI can disable "confirm & place order" when there's nothing valid to
+ * confirm -- the real gate is still server-side (services/orders.py). */
+export interface PreviewStatus {
+  awaitingConfirmation: boolean
+  expiresAt: string | null
+  highValueAckNeeded: boolean
+}
+
 export interface OrderEvent {
   status: string
   at: string
@@ -96,4 +105,5 @@ export interface ChatMessage {
   role: Role
   text: string
   toolCalls: ToolCall[]
+  failed?: boolean
 }

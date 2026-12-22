@@ -30,6 +30,8 @@ def test_eval_token_validation(client):
     assert client.post("/api/eval/token", json={"diet": "keto", "city": "Pune"}).status_code == 422
     assert client.post("/api/eval/token", json={"diet": "veg", "city": "Atlantis"}).status_code == 422
     assert client.post("/api/eval/token", json={"diet": "veg", "city": "Pune", "budget": -5}).status_code == 422
+    assert client.post("/api/eval/token",
+                       json={"diet": "veg", "city": "Pune", "allergens": ["chocolate"]}).status_code == 422
 
 
 def test_bad_tokens_rejected(client):

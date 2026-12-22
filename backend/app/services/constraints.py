@@ -6,6 +6,7 @@ from datetime import datetime
 
 from ..core.config import settings
 from ..core.db import utcnow
+from ..core.errors import ServiceError
 
 ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
 _ALIASES = {"peanuts": "peanut", "groundnut": "peanut", "nuts": "tree_nut", "nut": "tree_nut",
@@ -20,6 +21,22 @@ _DIET_ALIASES = {"vegetarian": "veg", "non-veg": "nonveg", "non_veg": "nonveg",
 def norm_allergen(a: str) -> str:
     a = a.strip().lower().replace("-", "_")
     return _ALIASES.get(a, a)
+
+
+def validate_allergens(raw) -> list[str]:
+    """Reject an allergen we don't recognize instead of silently keeping a
+    constraint that can never match anything -- every dish's own allergen
+    tags only ever use the 7 canonical ALLERGENS values, so an unrecognized
+    request value would be a permanent, invisible no-op otherwise."""
+    out = set()
+    for a in raw:
+        if not a or not a.strip():
+            continue
+        n = norm_allergen(a)
+        if n not in ALLERGENS:
+            raise ServiceError("UNSUPPORTED_ALLERGEN", f"unknown allergen '{a}' -- supported: {sorted(ALLERGENS)}")
+        out.add(n)
+    return sorted(out)
 
 
 def norm_diet(d: str) -> str | None:

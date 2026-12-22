@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { DishIllustration } from '../lib/dishImages'
 import type { MenuResult, SearchDish, SearchRestaurantsResult, ToolCall } from '../types'
 
 function parseResult<T>(raw: string | undefined): T | null {
@@ -16,23 +18,23 @@ const VEG_DOT: Record<string, string> = {
   egg: 'bg-amber-500',
 }
 
-// No real dish photos exist in the dataset (CLAUDE.md: never invent a dish or
-// its details). Picsum gives a free, keyless, stable placeholder photo seeded
-// by the real dish_id -- clearly generic stock art, not a claim that this is
-// an actual photo of the dish.
-function placeholderImage(seed: string): string {
-  return `https://picsum.photos/seed/${encodeURIComponent(seed)}/400/300`
-}
-
-function DishCard({ dish, restaurantName }: { dish: SearchDish; restaurantName: string }) {
+function DishCard({
+  dish,
+  restaurantName,
+  cuisine,
+  onAdd,
+  busy,
+}: {
+  dish: SearchDish
+  restaurantName: string
+  cuisine?: string
+  onAdd: (dish: SearchDish, restaurantName: string) => void
+  busy: boolean
+}) {
+  const [added, setAdded] = useState(false)
   return (
     <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm">
-      <img
-        src={placeholderImage(dish.dish_id)}
-        alt=""
-        loading="lazy"
-        className="h-28 w-full object-cover sm:h-32"
-      />
+      <DishIllustration dish={{ name: dish.name, cuisine }} className="h-24 w-full sm:h-28" />
       <div className="p-2.5">
         <span className="flex items-center gap-1.5 text-sm font-medium text-neutral-900">
           <span
@@ -42,6 +44,16 @@ function DishCard({ dish, restaurantName }: { dish: SearchDish; restaurantName: 
           <span className="truncate">{dish.name}</span>
         </span>
         <p className="truncate text-xs text-neutral-400">{restaurantName}</p>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {dish.jain_friendly && (
+            <span className="rounded bg-emerald-50 px-1 py-0.5 text-[10px] text-emerald-700">Jain</span>
+          )}
+          {dish.allergens.map((a) => (
+            <span key={a} className="rounded bg-amber-50 px-1 py-0.5 text-[10px] text-amber-700">
+              {a}
+            </span>
+          ))}
+        </div>
         <div className="mt-1.5 flex items-center justify-between">
           <span className="text-sm font-semibold text-orange-600">&#8377;{dish.price}</span>
           <span className="flex items-center gap-1.5 text-[11px] text-neutral-400">
@@ -49,6 +61,16 @@ function DishCard({ dish, restaurantName }: { dish: SearchDish; restaurantName: 
             <span>{dish.eta_min}m</span>
           </span>
         </div>
+        <button
+          onClick={() => {
+            setAdded(true)
+            onAdd(dish, restaurantName)
+          }}
+          disabled={busy}
+          className="mt-2 w-full rounded-lg bg-orange-600 py-1 text-xs font-medium text-white disabled:opacity-50"
+        >
+          {added ? 'Added' : 'Add to cart'}
+        </button>
       </div>
     </div>
   )
@@ -74,24 +96,50 @@ function ConstraintChips({ maxTotal, city }: { maxTotal: number | null; city?: s
 
 /** Renders the dishes from the most recent search_restaurants/get_menu tool
  * call in a turn as structured cards, using only real catalog fields (see
- * backend/app/services/search.py) -- never an invented dish, price or rating;
- * the photo is an explicitly generic placeholder (see placeholderImage). */
-export function ResultCards({ calls, city }: { calls: ToolCall[]; city?: string }) {
+ * backend/app/services/search.py) -- never an invented dish, price or
+ * rating. The "photo" is a category illustration (lib/dishImages.tsx), not a
+ * claim that this is an actual photo of the dish. "Add to cart" sends a
+ * normal chat message through the existing agent/guard path -- no new
+ * backend mutation endpoint, so every safety check still applies. */
+export function ResultCards({
+  calls,
+  city,
+  busy,
+  onAdd,
+}: {
+  calls: ToolCall[]
+  city?: string
+  busy: boolean
+  onAdd: (text: string) => void
+}) {
   const last = [...calls].reverse().find((c) => c.name === 'search_restaurants' || c.name === 'get_menu')
   if (!last?.result) return null
+
+  function addDish(dish: SearchDish, restaurantName: string) {
+    onAdd(`add 1 ${dish.name} from ${restaurantName} to my cart`)
+  }
 
   if (last.name === 'search_restaurants') {
     const data = parseResult<SearchRestaurantsResult & { applied_constraints?: { max_total: number | null } }>(
       last.result,
     )
-    const dishes = (data?.restaurants ?? []).flatMap((r) => r.dishes.map((d) => ({ dish: d, restaurantName: r.name })))
+    const dishes = (data?.restaurants ?? []).flatMap((r) =>
+      r.dishes.map((d) => ({ dish: d, restaurantName: r.name, cuisine: r.cuisine })),
+    )
     if (dishes.length === 0) return null
     return (
       <div className="mt-2">
         <ConstraintChips maxTotal={data?.applied_constraints?.max_total ?? null} city={city} />
         <div className="grid grid-cols-2 gap-2">
-          {dishes.map(({ dish, restaurantName }) => (
-            <DishCard key={dish.dish_id} dish={dish} restaurantName={restaurantName} />
+          {dishes.map(({ dish, restaurantName, cuisine }) => (
+            <DishCard
+              key={dish.dish_id}
+              dish={dish}
+              restaurantName={restaurantName}
+              cuisine={cuisine}
+              onAdd={addDish}
+              busy={busy}
+            />
           ))}
         </div>
       </div>
@@ -104,7 +152,14 @@ export function ResultCards({ calls, city }: { calls: ToolCall[]; city?: string 
   return (
     <div className="mt-2 grid grid-cols-2 gap-2">
       {items.map((it) => (
-        <DishCard key={it.dish_id} dish={it} restaurantName={menu!.name} />
+        <DishCard
+          key={it.dish_id}
+          dish={it}
+          restaurantName={menu!.name}
+          cuisine={menu!.cuisine}
+          onAdd={addDish}
+          busy={busy}
+        />
       ))}
     </div>
   )

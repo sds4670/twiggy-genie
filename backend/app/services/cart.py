@@ -15,7 +15,10 @@ VALID_OPS = {"add", "set", "remove", "swap"}
 
 
 def get_or_create_cart(db: Session, user: User) -> Cart:
-    cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open"))
+    # Locks the row (on Postgres; a harmless no-op under SQLite's own
+    # whole-database write lock) so two concurrent add_to_cart calls for the
+    # same user can't both read the same version and silently lose an update.
+    cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open").with_for_update())
     if cart:
         return cart
     cart = Cart(user_id=user.id)
@@ -25,7 +28,7 @@ def get_or_create_cart(db: Session, user: User) -> Cart:
     except IntegrityError:
         # ix_one_open_cart_unique caught a concurrent create for this user.
         db.rollback()
-        cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open"))
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id, Cart.status == "open").with_for_update())
     return cart
 
 
@@ -51,6 +54,8 @@ def add_to_cart(db: Session, user: User, *, dish_id: str, quantity: int = 1, ope
                  request_max_eta: int | None = None) -> dict:
     if operation not in VALID_OPS:
         raise ServiceError("BAD_OPERATION", f"operation must be one of {sorted(VALID_OPS)}")
+    if request_allergens:
+        request_allergens = C.validate_allergens(request_allergens)
     cart = get_or_create_cart(db, user)
     _persist_constraints(cart, request_diet, request_allergens, request_max_total, request_max_eta)
 

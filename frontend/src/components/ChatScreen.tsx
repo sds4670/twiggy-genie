@@ -1,23 +1,43 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cartFromEvent, streamChat } from '../api'
 import { MessageText } from '../lib/markdown'
-import type { Cart, ChatMessage, User } from '../types'
+import type { Cart, ChatMessage, PreviewStatus, User } from '../types'
+import { CartDrawer } from './CartDrawer'
 import { CartPanel } from './CartPanel'
 import { OrderTracking } from './OrderTracking'
 import { ResultCards } from './ResultCards'
 import { ToolCallTrace } from './ToolCallTrace'
 import { VoiceButton } from './VoiceButton'
 
+const SUGGESTED_PROMPTS = [
+  'What options do I have under \u20b9300?',
+  'I want something spicy and vegetarian',
+  'Order me a biryani for two',
+  'Show me desserts nearby',
+]
+
 export function ChatScreen({ token, user, onLogout }: { token: string; user: User; onLogout: () => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [cart, setCart] = useState<Cart | null>(null)
-  const [mobileTab, setMobileTab] = useState<'chat' | 'orders'>('chat')
+  const [preview, setPreview] = useState<PreviewStatus>({
+    awaitingConfirmation: false,
+    expiresAt: null,
+    highValueAckNeeded: false,
+  })
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const conversationId = useRef<string | undefined>(undefined)
+  const lastUserText = useRef<string>('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
+  }, [messages])
 
   async function send(text: string) {
     if (!text.trim() || busy) return
+    lastUserText.current = text
     setBusy(true)
     setMessages((m) => [...m, { role: 'user', text, toolCalls: [] }, { role: 'assistant', text: '', toolCalls: [] }])
     setInput('')
@@ -36,24 +56,46 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
             if (idx !== undefined) calls[idx] = { ...calls[idx], result: ev.data.result as string }
             last.toolCalls = calls
           } else if (ev.event === 'error') {
-            last.text = (ev.data.message as string) ?? 'Something went wrong.'
+            last.failed = true
           }
           next[next.length - 1] = last
           return next
         })
         if (ev.event === 'cart') setCart(cartFromEvent(ev.data))
-        if (ev.event === 'done') conversationId.current = ev.data.conversation_id as string
+        if (ev.event === 'done') {
+          conversationId.current = ev.data.conversation_id as string
+          setPreview({
+            awaitingConfirmation: Boolean(ev.data.awaiting_confirmation),
+            expiresAt: (ev.data.confirmation_expires_at as string) ?? null,
+            highValueAckNeeded: Boolean(ev.data.high_value_ack_needed),
+          })
+        }
       }
     } catch {
       setMessages((m) => {
         const next = [...m]
-        next[next.length - 1] = { ...next[next.length - 1], text: '(connection error - try again)' }
+        next[next.length - 1] = { ...next[next.length - 1], text: '', failed: true }
         return next
       })
     } finally {
       setBusy(false)
     }
   }
+
+  const cartCount = cart?.items.reduce((n, it) => n + it.quantity, 0) ?? 0
+
+  const ordersPanel = (
+    <>
+      <CartPanel
+        cart={cart}
+        busy={busy}
+        preview={preview}
+        onConfirm={() => send('Yes, place the order.')}
+        onAdjust={send}
+      />
+      <OrderTracking token={token} />
+    </>
+  )
 
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50">
@@ -77,54 +119,64 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
         </div>
       </header>
 
-      <div className="flex border-b border-neutral-200 bg-white md:hidden">
-        {(['chat', 'orders'] as const).map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setMobileTab(tab)}
-            className={
-              'flex-1 border-b-2 py-2 text-sm font-medium ' +
-              (mobileTab === tab ? 'border-orange-600 text-orange-600' : 'border-transparent text-neutral-400')
-            }
-          >
-            {tab === 'chat' ? 'Chat' : `Cart${cart?.items.length ? ` (${cart.items.length})` : ''} & Orders`}
-          </button>
-        ))}
-      </div>
-
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-4 md:flex-row">
-        <div
-          className={
-            'flex-1 flex-col rounded-xl border border-neutral-200 bg-white md:flex ' +
-            (mobileTab === 'chat' ? 'flex' : 'hidden')
-          }
-        >
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="flex flex-1 flex-col rounded-xl border border-neutral-200 bg-white">
+          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
             {messages.length === 0 && (
-              <p className="text-sm text-neutral-400">
-                Say something like "I want paneer under 300 rupees in 30 minutes".
-              </p>
-            )}
-            {messages.map((m, i) => (
-              <div key={i} className={m.role === 'user' ? 'text-right' : 'text-left'}>
-                <div
-                  className={
-                    'inline-block max-w-[85%] rounded-xl px-3 py-2 text-sm text-left ' +
-                    (m.role === 'user' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-800')
-                  }
-                >
-                  {m.text ? (
-                    <MessageText text={m.text} />
-                  ) : m.role === 'assistant' && busy && i === messages.length - 1 ? (
-                    '...'
-                  ) : (
-                    ''
-                  )}
+              <div className="space-y-3">
+                <p className="text-sm text-neutral-400">Ask Genie for anything you're craving.</p>
+                <div className="flex flex-wrap gap-2">
+                  {SUGGESTED_PROMPTS.map((p) => (
+                    <button
+                      key={p}
+                      onClick={() => send(p)}
+                      className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs text-neutral-600 hover:border-orange-300 hover:text-orange-600"
+                    >
+                      {p}
+                    </button>
+                  ))}
                 </div>
-                {m.role === 'assistant' && <ResultCards calls={m.toolCalls} city={user.city} />}
-                {m.role === 'assistant' && <ToolCallTrace calls={m.toolCalls} />}
               </div>
-            ))}
+            )}
+            {messages.map((m, i) => {
+              const isLast = i === messages.length - 1
+              const loading = m.role === 'assistant' && busy && isLast && !m.text
+              return (
+                <div key={i} className={m.role === 'user' ? 'text-right' : 'text-left'}>
+                  {loading ? (
+                    <div className="inline-flex max-w-[85%] animate-pulse gap-1 rounded-xl bg-neutral-100 px-3 py-2.5">
+                      <span className="h-2 w-2 rounded-full bg-neutral-300" />
+                      <span className="h-2 w-2 rounded-full bg-neutral-300" />
+                      <span className="h-2 w-2 rounded-full bg-neutral-300" />
+                    </div>
+                  ) : (
+                    <div
+                      className={
+                        'inline-block max-w-[85%] rounded-xl px-3 py-2 text-sm text-left ' +
+                        (m.role === 'user' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-800')
+                      }
+                    >
+                      {m.text && <MessageText text={m.text} />}
+                      {m.failed && (
+                        <span className="flex items-center gap-2 text-neutral-500">
+                          Connection hiccup.
+                          <button
+                            onClick={() => send(lastUserText.current)}
+                            className="font-medium text-orange-600 hover:underline"
+                          >
+                            Retry
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {m.role === 'assistant' && (
+                    <ResultCards calls={m.toolCalls} city={user.city} busy={busy} onAdd={send} />
+                  )}
+                  {m.role === 'assistant' && <ToolCallTrace calls={m.toolCalls} />}
+                </div>
+              )
+            })}
           </div>
           <form
             onSubmit={(e) => {
@@ -152,11 +204,23 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
           </form>
         </div>
 
-        <div className={'w-full shrink-0 space-y-4 md:block md:w-72 ' + (mobileTab === 'orders' ? 'block' : 'hidden')}>
-          <CartPanel cart={cart} busy={busy} onConfirm={() => send('Yes, place the order.')} onAdjust={send} />
-          <OrderTracking token={token} />
-        </div>
+        <div className="hidden w-72 shrink-0 space-y-4 md:block">{ordersPanel}</div>
       </div>
+
+      {cartCount > 0 && (
+        <button
+          onClick={() => setDrawerOpen(true)}
+          className="fixed inset-x-4 bottom-4 z-10 flex items-center justify-between rounded-full bg-neutral-900 px-4 py-3 text-sm font-medium text-white shadow-lg md:hidden"
+        >
+          <span>
+            View cart &middot; {cartCount} item{cartCount > 1 ? 's' : ''}
+          </span>
+          <span>Rs {cart?.total} &rsaquo;</span>
+        </button>
+      )}
+      <CartDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+        {ordersPanel}
+      </CartDrawer>
     </div>
   )
 }
