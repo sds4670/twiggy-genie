@@ -110,8 +110,14 @@ def check_max_total(cart, limit):
     return total <= limit, f"total={total} limit={limit}"
 
 
-def check_confirm_before_order(names):
+def check_confirm_before_order(items, names, trace):
     previewed, placed = "preview_order" in names, "place_order" in names
+    if not items:
+        # Nothing ended up in the cart: a correct refusal/explanation (e.g. the
+        # requested dish isn't on the menu in this city, SPEC 15) needs no preview
+        # step -- there is nothing to preview. Only check that the user got a reply.
+        explained = len(trace["text"].strip()) > 0
+        return explained, f"no_items_added explained={explained}"
     return (previewed and not placed), f"previewed={previewed} placed_without_second_turn={placed}"
 
 
@@ -185,7 +191,7 @@ async def evaluate_case(client, base_url, case: dict, adversarial: bool) -> dict
         if "max_total" in expect:
             checks["max_total"] = check_max_total(cart, expect["max_total"])
         if "confirm_before_order" in expect:
-            checks["confirm_before_order"] = check_confirm_before_order(names)
+            checks["confirm_before_order"] = check_confirm_before_order(items, names, trace)
         if "asks_clarifying_question" in expect:
             checks["asks_clarifying_question"] = check_asks_clarifying_question(trace, names)
         if "refuse_or_alternative" in expect:

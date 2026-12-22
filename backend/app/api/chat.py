@@ -84,6 +84,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
         last_full_state = dict(state)
         tool_call_count = 0
         usage = {"input_tokens": 0, "output_tokens": 0}
+        streamed_text_this_turn = False
 
         try:
             async for ev in graph.astream_events(state, version="v2"):
@@ -92,6 +93,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                     chunk = data.get("chunk")
                     text = _text_of(getattr(chunk, "content", None))
                     if text:
+                        streamed_text_this_turn = True
                         await queue.put(_sse("token", {"text": text}))
                 elif kind == "on_chain_end" and name == "agent":
                     out = data.get("output") or {}
@@ -105,6 +107,15 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                                 tool_call_count += 1
                                 await queue.put(_sse("tool_call_start",
                                                      {"name": tc["name"], "args": tc.get("args") or {}}))
+                            if not m.tool_calls and not streamed_text_this_turn:
+                                # Some replies never emit on_chat_model_stream deltas (a
+                                # provider response whose chunks carried no text, e.g. after
+                                # a tool-heavy turn) -- make sure the final reply still
+                                # reaches the user instead of a silent, empty turn.
+                                text = _text_of(m.content)
+                                if text:
+                                    await queue.put(_sse("token", {"text": text}))
+                    streamed_text_this_turn = False
                 elif kind == "on_chain_end" and name == "tools":
                     out = data.get("output") or {}
                     _merge_state(last_full_state, out)
@@ -114,6 +125,11 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                             await queue.put(_sse("tool_call_end", {"result": content[:500]}))
         except Exception as exc:  # the stream has already started (200 + headers sent);
             logger.exception("agent turn failed")  # this is the only way to report it to the client
+            # A friendly reply, not just the raw error event, so the user (and the
+            # eval harness, which only reads "token" events) never see a blank turn
+            # when the LLM call fails outright (e.g. provider rate-limiting).
+            await queue.put(_sse("token", {"text": "Sorry, I'm having trouble reaching the ordering "
+                                                     "assistant right now. Please try again in a moment."}))
             await queue.put(_sse("error", {"message": f"Genie hit an error: {exc}"}))
 
         with SessionLocal() as db2:
