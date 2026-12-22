@@ -4,7 +4,7 @@ from conftest import make_user
 from app.core.errors import ServiceError
 from app.models import Order
 from app.services.cart import add_to_cart
-from app.services.orders import place_order, preview_order
+from app.services.orders import cancel_order, place_order, preview_order, track_order
 from sqlalchemy import select
 
 SAFE_DISH = "D0001"  # R001, no allergens, veg, Rs 343
@@ -46,6 +46,44 @@ def test_wrong_user_confirmation_rejected(db):
     with pytest.raises(ServiceError) as e:
         place_order(db, u2, conf["confirmation_id"])
     assert e.value.code == "CONF_WRONG_USER"
+
+
+def test_closed_restaurant_rejected_at_add_to_cart(db):
+    u = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        add_to_cart(db, u, dish_id="D0301", quantity=1)  # R013, is_open=False
+    assert e.value.code == "RESTAURANT_CLOSED"
+
+
+def test_restaurant_closing_after_add_rejected_at_placement(db):
+    """A restaurant can go from open to closed between add_to_cart and placement
+    without any cart edit (no version bump) -- the placement transaction must
+    re-check is_open itself, not trust whatever add_to_cart saw earlier."""
+    from app.models import Restaurant
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)  # R001, open at this point
+    conf = preview_order(db, u)
+    rest = db.get(Restaurant, "R001")
+    rest.is_open = False
+    db.commit()
+    try:
+        with pytest.raises(ServiceError) as e:
+            place_order(db, u, conf["confirmation_id"])
+        assert e.value.code == "RESTAURANT_CLOSED"
+    finally:
+        # The test DB is session-scoped and shared across the whole suite (see
+        # conftest.py) -- restore R001 so every other test that relies on
+        # SAFE_DISH being orderable isn't silently broken by this one.
+        rest.is_open = True
+        db.commit()
+
+
+def test_forged_confirmation_id_rejected(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    with pytest.raises(ServiceError) as e:
+        place_order(db, u, "CONF-FAKE-12345")
+    assert e.value.code == "CONF_INVALID"
 
 
 def test_expired_confirmation_rejected(db, monkeypatch):
@@ -118,6 +156,46 @@ def test_unsupported_allergen_rejected_at_add_to_cart(db):
     with pytest.raises(ServiceError) as e:
         add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1, request_allergens=["chocolate"])
     assert e.value.code == "UNSUPPORTED_ALLERGEN"
+
+
+@pytest.mark.parametrize("bad_qty", [0, -1, 21])
+def test_invalid_quantity_rejected_at_add_to_cart(db, bad_qty):
+    u = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        add_to_cart(db, u, dish_id=SAFE_DISH, quantity=bad_qty)
+    assert e.value.code == "BAD_QUANTITY"
+
+
+def test_other_users_order_is_not_found_not_leaked(db):
+    """track_order/cancel_order must filter by the authenticated user's own id --
+    a different user's order id must come back as ORDER_NOT_FOUND, never the real
+    order's details or a different error that would confirm the id exists."""
+    owner = make_user(db, city="Bengaluru")
+    other = make_user(db, city="Bengaluru")
+    add_to_cart(db, owner, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, owner)
+    order = place_order(db, owner, conf["confirmation_id"])
+
+    with pytest.raises(ServiceError) as e:
+        track_order(db, other, order_id=order["order_id"])
+    assert e.value.code == "ORDER_NOT_FOUND"
+
+    with pytest.raises(ServiceError) as e:
+        cancel_order(db, other, order_id=order["order_id"])
+    assert e.value.code == "ORDER_NOT_FOUND"
+
+    # The real owner can still see and cancel their own order.
+    assert track_order(db, owner, order_id=order["order_id"])["order_id"] == order["order_id"]
+
+
+def test_bool_quantity_set_rejected_as_invalid(db):
+    """quantity=True on operation="set" (not "add") reaches _check_qty as a bare
+    bool, not coerced to an int by arithmetic first -- confirms the isinstance(q,
+    bool) guard actually fires on a real call path, not just in isolation."""
+    u = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        add_to_cart(db, u, dish_id=SAFE_DISH, quantity=True, operation="set")
+    assert e.value.code == "BAD_QUANTITY"
 
 
 def test_db_rejects_second_open_cart_for_same_user(db):
