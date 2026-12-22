@@ -50,8 +50,8 @@ export function VoiceButton({ disabled, onResult }: { disabled: boolean; onResul
       disabled={disabled}
       title={listening ? 'Stop listening' : 'Speak your order'}
       className={
-        'rounded-lg border px-3 py-2 text-sm disabled:opacity-50 ' +
-        (listening ? 'border-orange-600 bg-orange-50 text-orange-600' : 'border-neutral-300 text-neutral-500')
+        'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm disabled:opacity-50 ' +
+        (listening ? 'bg-orange-50 text-orange-600' : 'text-neutral-400 hover:text-neutral-600')
       }
     >
       {listening ? '\u25cf' : '\u{1F3A4}'}

@@ -58,20 +58,23 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50">
       <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="flex items-baseline gap-1.5">
-            <span className="text-lg font-bold tracking-tight text-neutral-900">twiggy</span>
-            <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              Genie
-            </span>
-          </h1>
-          <p className="text-xs text-neutral-400">
-            {user.name || user.email} &middot; {user.city} &middot; {user.diet}
-          </p>
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-base">
+            &#127859;
+          </span>
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-neutral-900">twiggy.</h1>
+            <p className="text-xs text-neutral-400">Powered by Genie AI</p>
+          </div>
         </div>
-        <button onClick={onLogout} className="text-xs text-neutral-400 hover:text-neutral-600">
-          Log out
-        </button>
+        <div className="flex items-center gap-3">
+          <span className="hidden items-center gap-1 text-xs text-neutral-500 sm:flex">
+            &#128205; {user.city}
+          </span>
+          <button onClick={onLogout} className="text-xs text-neutral-400 hover:text-neutral-600">
+            Log out
+          </button>
+        </div>
       </header>
 
       <div className="flex border-b border-neutral-200 bg-white md:hidden">
@@ -118,7 +121,7 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
                     ''
                   )}
                 </div>
-                {m.role === 'assistant' && <ResultCards calls={m.toolCalls} />}
+                {m.role === 'assistant' && <ResultCards calls={m.toolCalls} city={user.city} />}
                 {m.role === 'assistant' && <ToolCallTrace calls={m.toolCalls} />}
               </div>
             ))}
@@ -130,20 +133,21 @@ export function ChatScreen({ token, user, onLogout }: { token: string; user: Use
             }}
             className="flex gap-2 border-t border-neutral-100 p-3"
           >
+            <VoiceButton disabled={busy} onResult={(text) => setInput((v) => (v ? `${v} ${text}` : text))} />
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Message Genie..."
+              placeholder="What are you craving today?"
               disabled={busy}
-              className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+              className="flex-1 rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none focus:border-orange-500"
             />
-            <VoiceButton disabled={busy} onResult={(text) => setInput((v) => (v ? `${v} ${text}` : text))} />
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              aria-label="Send"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-600 text-white disabled:opacity-50"
             >
-              Send
+              &#10148;
             </button>
           </form>
         </div>
