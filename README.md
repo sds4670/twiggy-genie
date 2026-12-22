@@ -77,7 +77,7 @@ drive the same commerce backend Genie uses.
 | Order simulator (background lifecycle advancement) | Done |
 | MCP server, 8 tools at `/mcp` | Done, deployed and verified live with a real MCP client session |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
-| Frontend (chat, tool-call trace, cart panel, order tracking) | Done |
+| Frontend (chat w/ markdown + result cards, tool-call trace, cart w/ qty controls, order timeline, voice input, mobile-visible cart) | Done |
 | Evals (40 intents + 8 adversarial) | Done, see below |
 | Hinglish affirmation/negation handling | Done |
 | Live order tracking inside the chat stream (vs. a separate tracking panel) | Not done |
