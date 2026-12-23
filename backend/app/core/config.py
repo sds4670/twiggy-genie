@@ -24,7 +24,10 @@ class Settings:
     google_api_key: str = os.getenv("GOOGLE_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     groq_api_key: str = os.getenv("GROQ_API_KEY", "")
-    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    # llama-3.3-70b-versatile was retired by Groq (confirmed live: 404 model_not_found,
+    # 24 Dec 2026) -- openai/gpt-oss-120b is the verified-working tool-calling
+    # replacement, live-tested end-to-end (chat + real tool calls) this session.
+    groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     llm_max_retries: int = int(os.getenv("LLM_MAX_RETRIES", "2"))
     llm_request_timeout_seconds: float = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "30"))
     agent_mcp_url: str = os.getenv("AGENT_MCP_URL", "http://127.0.0.1:8000/mcp")
