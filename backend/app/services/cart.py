@@ -145,7 +145,8 @@ def view_cart(db: Session, user: User) -> dict:
     if not cart or not cart.items:
         return {"cart_id": cart.id if cart else None, "items": [], "total": 0,
                 "version": cart.version if cart else 0,
-                "restaurant_id": cart.restaurant_id if cart else None, "eta_min": None}
+                "restaurant_id": cart.restaurant_id if cart else None, "restaurant_name": None,
+                "eta_min": None}
     dishes = {d.id: d for d in db.scalars(select(Dish).where(Dish.id.in_([i.dish_id for i in cart.items])))}
     rest = db.get(Restaurant, cart.restaurant_id)
     lat, lng = user_location(db, user)
@@ -159,4 +160,17 @@ def view_cart(db: Session, user: User) -> dict:
         preps.append(d.prep_minutes)
     eta = C.eta_minutes(preps, travel) if rest else None
     return {"cart_id": cart.id, "items": items_out, "total": total, "version": cart.version,
-            "restaurant_id": cart.restaurant_id, "eta_min": eta}
+            "restaurant_id": cart.restaurant_id, "restaurant_name": rest.name if rest else None,
+            "eta_min": eta}
+
+
+def clear_cart(db: Session, user: User) -> dict:
+    """Removes every item from the user's open cart, one at a time through the
+    SAME add_to_cart(operation="remove") used by a normal chat message -- no
+    separate "clear" business rule to keep in sync with it. Composition only;
+    not a new MCP tool (CLAUDE.md #2: exactly 8), so it's REST-only, for the
+    cart panel's "Clear cart" button."""
+    cart = get_or_create_cart(db, user)
+    for dish_id in [it.dish_id for it in cart.items]:
+        add_to_cart(db, user, dish_id=dish_id, quantity=0, operation="remove")
+    return view_cart(db, user)

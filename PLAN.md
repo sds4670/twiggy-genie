@@ -81,6 +81,38 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   (fails over on an eligible error, raises immediately on a non-eligible one without
   trying the second provider, raises `AllProvidersFailedError` when every candidate
   fails, and stays Gemini-only with no Groq key configured).
+- [x] T13 Frontend redesign pass 1 (23 Dec, from a pasted "final production hardening and
+  product upgrade" instruction covering 13 priorities -- this entry is only the part
+  actually completed: Priority 2's frontend redesign plus the two small additive backend
+  fields it needed). Design tokens (warm cream/white/orange palette via Tailwind v4
+  `@theme`, a Fraunces display typeface for headings) now apply across the whole app.
+  `AuthScreen.tsx`: full onboarding (name, city, address, budget, diet chips, allergen
+  chips against the real 7 canonical allergens, a line explaining Genie enforces these in
+  code) for signup AND guest, not just signup as before. New `ProfileEditor.tsx`: an
+  editable-profile popover from the chat header (PUT `/api/profile`, already existed
+  server-side, just had no UI). `CartPanel.tsx`: restaurant name, remaining-budget line,
+  delivery address, a distinct high-value (>Rs 2000) banner driven by the backend's own
+  `preview_order` flag (not a client-side guess), and a "Clear cart" button. `ResultCards.tsx`:
+  spice-level indicator, and constraint chips now show every applied constraint
+  (diet/budget/ETA/allergens-avoided/city) from the real `applied_constraints` the service
+  returns, not just budget+city. `OrderTracking.tsx`: short client-side poll (6s, not a
+  real SSE push) and an estimated-remaining-time line computed from the real `eta_min`/
+  `placed_at`. Chat bubbles got a Genie avatar, fade-in animation, and the cream/display
+  palette. Backend additions, both additive/non-breaking: `view_cart` now returns
+  `restaurant_name` (was `restaurant_id` only), and a new REST-only `POST /api/cart/clear`
+  (composes the existing `add_to_cart(operation="remove")` in a loop -- no new business
+  rule, no new MCP tool, still exactly 8). +4 backend tests (75 total pass): restaurant
+  name present/absent, clear-cart empties the cart and bumps the version, and clearing
+  invalidates a prior confirmation like any other cart mutation (CLAUDE.md #3). Verified
+  live against a local backend with curl + a real MCP `add_to_cart` call (not just unit
+  tests): signup with the new fields, `view_cart`'s `restaurant_name`, and
+  `/api/cart/clear`'s empty-cart + version-bump result. `npm run build`/`tsc -b` and
+  `oxlint` both clean (one pre-existing-pattern warning on the new poll effect, not an
+  error). **Not done in this pass** (explicitly still open, not fabricated as complete):
+  the competitor comparison, PROJECT_GUIDE.md and the other doc updates, CI via GitHub
+  Actions, true SSE order-status push, reorder/preference-memory/voice-output bonus
+  features, and a live-browser check of the redeployed frontend (no browser tool
+  available this session).
 
 ## Schedule
 | Day | Goal |

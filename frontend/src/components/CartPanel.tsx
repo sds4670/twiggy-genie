@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { ApiError, clearCart } from '../api'
 import type { Cart, PreviewStatus } from '../types'
 
 function previewIsFresh(preview: PreviewStatus): boolean {
@@ -7,27 +9,72 @@ function previewIsFresh(preview: PreviewStatus): boolean {
 }
 
 export function CartPanel({
+  token,
   cart,
   onConfirm,
   onAdjust,
+  onCartChange,
   busy,
   preview,
+  budget,
+  address,
 }: {
+  token: string
   cart: Cart | null
   onConfirm: () => void
   onAdjust: (text: string) => void
+  onCartChange: (cart: Cart) => void
   busy: boolean
   preview: PreviewStatus
+  budget: number | null
+  address?: string
 }) {
+  const [clearing, setClearing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const items = cart?.items ?? []
+  const total = cart?.total ?? 0
   const fresh = previewIsFresh(preview)
+  // Driven by the backend's own preview_order result (surfaced through the "done"
+  // SSE event), not a client-side >2000 guess -- the real >Rs 2000 threshold and
+  // its enforcement live only in services/orders.py.
+  const highValue = fresh && preview.highValueAckNeeded
+  const remaining = budget != null ? budget - total : null
+
+  async function handleClear() {
+    setClearing(true)
+    setError(null)
+    try {
+      onCartChange(await clearCart(token))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not clear cart')
+    } finally {
+      setClearing(false)
+    }
+  }
+
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white p-4">
-      <h2 className="mb-3 text-sm font-semibold text-neutral-900">Cart</h2>
+    <div className="rounded-2xl border border-neutral-200/70 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-display text-sm font-semibold text-neutral-900">Your cart</h2>
+        {items.length > 0 && (
+          <button
+            onClick={handleClear}
+            disabled={busy || clearing}
+            className="text-[11px] font-medium text-neutral-400 hover:text-red-600 disabled:opacity-50"
+          >
+            {clearing ? 'Clearing…' : 'Clear cart'}
+          </button>
+        )}
+      </div>
       {items.length === 0 ? (
         <p className="text-sm text-neutral-400">Empty. Ask Genie for something to eat.</p>
       ) : (
         <>
+          {cart?.restaurant_name && (
+            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-neutral-500">
+              <span className="text-orange-500">&#127860;</span> {cart.restaurant_name}
+            </p>
+          )}
           <ul className="space-y-2.5">
             {items.map((it) => (
               <li key={it.dish_id} className="flex items-center justify-between text-sm">
@@ -52,32 +99,55 @@ export function CartPanel({
                       +
                     </button>
                   </div>
-                  <span className="w-14 text-right text-neutral-500">Rs {it.subtotal}</span>
+                  <span className="w-14 text-right text-neutral-500">&#8377;{it.subtotal}</span>
                 </div>
               </li>
             ))}
           </ul>
-          <div className="mt-3 flex justify-between border-t border-neutral-100 pt-3 text-sm font-medium">
-            <span>Total</span>
-            <span>Rs {cart?.total}</span>
+
+          <div className="mt-3 space-y-1 border-t border-neutral-100 pt-3 text-sm">
+            <div className="flex justify-between text-neutral-500">
+              <span>Subtotal</span>
+              <span>&#8377;{total}</span>
+            </div>
+            <div className="flex justify-between font-semibold text-neutral-900">
+              <span>Total</span>
+              <span>&#8377;{total}</span>
+            </div>
+            {remaining != null && (
+              <div className={'flex justify-between text-xs ' + (remaining < 0 ? 'text-red-600' : 'text-emerald-600')}>
+                <span>{remaining < 0 ? 'Over your budget by' : 'Remaining budget'}</span>
+                <span>&#8377;{Math.abs(remaining)}</span>
+              </div>
+            )}
           </div>
-          {cart?.eta_min != null && <p className="mt-1 text-xs text-neutral-400">ETA ~{cart.eta_min} min</p>}
+
+          <div className="mt-2 space-y-0.5 text-xs text-neutral-400">
+            {cart?.eta_min != null && <p>Estimated delivery: ~{cart.eta_min} min</p>}
+            {address && <p className="truncate">Delivering to: {address}</p>}
+          </div>
+
+          {highValue && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+              This order is over &#8377;2,000 -- Genie will ask you to confirm it a second time before
+              placing it.
+            </div>
+          )}
+
           <button
             onClick={onConfirm}
             disabled={busy || !fresh}
             title={fresh ? undefined : 'Ask Genie to preview the order first'}
-            className="mt-3 w-full rounded-lg bg-orange-600 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="mt-3 w-full rounded-xl bg-orange-600 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             Confirm &amp; place order
           </button>
           {!fresh && (
-            <p className="mt-1 text-center text-[11px] text-neutral-400">
-              Ask Genie to preview your order before confirming.
+            <p className="mt-1.5 text-center text-[11px] text-neutral-400">
+              Ask Genie to preview your order before confirming -- any cart change invalidates an old preview.
             </p>
           )}
-          {fresh && preview.highValueAckNeeded && (
-            <p className="mt-1 text-center text-[11px] text-amber-600">This is a high-value order -- Genie will ask you to confirm again.</p>
-          )}
+          {error && <p className="mt-1.5 text-center text-[11px] text-red-600">{error}</p>}
         </>
       )}
     </div>

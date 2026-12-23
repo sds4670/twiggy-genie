@@ -23,6 +23,7 @@ export interface Cart {
   total: number
   version: number
   restaurant_id: string | null
+  restaurant_name: string | null
   eta_min: number | null
 }
 

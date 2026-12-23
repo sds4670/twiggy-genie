@@ -31,14 +31,16 @@ export interface AuthResult {
   user: User
 }
 
-export function signup(body: {
-  email: string
-  password: string
+export interface ProfileFields {
   city: string
   diet: string
   allergens?: string[]
   budget?: number
-}): Promise<AuthResult> {
+  address?: string
+}
+
+export function signup(body: ProfileFields & { email: string; password: string; name?: string }):
+  Promise<AuthResult> {
   return request('/api/auth/signup', null, { method: 'POST', body: JSON.stringify(body) })
 }
 
@@ -46,13 +48,20 @@ export function login(body: { email: string; password: string }): Promise<AuthRe
   return request('/api/auth/login', null, { method: 'POST', body: JSON.stringify(body) })
 }
 
-export function evalToken(body: { city: string; diet: string; allergens?: string[]; budget?: number }):
-  Promise<{ token: string }> {
+export function evalToken(body: ProfileFields): Promise<{ token: string }> {
   return request('/api/eval/token', null, { method: 'POST', body: JSON.stringify(body) })
 }
 
 export function getProfile(token: string): Promise<User> {
   return request('/api/profile', token)
+}
+
+export function putProfile(token: string, body: ProfileFields): Promise<User> {
+  return request('/api/profile', token, { method: 'PUT', body: JSON.stringify(body) })
+}
+
+export function clearCart(token: string): Promise<Cart> {
+  return request('/api/cart/clear', token, { method: 'POST' })
 }
 
 export function trackOrder(token: string, orderId?: string): Promise<OrderStatus> {

@@ -27,8 +27,13 @@ function App() {
     setUser(null)
   }
 
+  function onUserUpdate(u: User) {
+    localStorage.setItem(USER_KEY, JSON.stringify(u))
+    setUser(u)
+  }
+
   if (!token || !user) return <AuthScreen onAuth={onAuth} />
-  return <ChatScreen token={token} user={user} onLogout={onLogout} />
+  return <ChatScreen token={token} user={user} onLogout={onLogout} onUserUpdate={onUserUpdate} />
 }
 
 export default App

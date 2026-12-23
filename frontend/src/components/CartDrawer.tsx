@@ -7,7 +7,7 @@ export function CartDrawer({ open, onClose, children }: { open: boolean; onClose
   return (
     <div className="fixed inset-0 z-20 md:hidden">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-neutral-50 p-4 shadow-lg">
+      <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-cream-50 p-4 shadow-lg">
         <div className="mb-1 flex justify-center">
           <span className="h-1 w-10 rounded-full bg-neutral-300" />
         </div>

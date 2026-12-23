@@ -3,16 +3,56 @@ import { ApiError, evalToken, getProfile, login, signup } from '../api'
 import type { User } from '../types'
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
-const DIETS = ['nonveg', 'veg', 'jain', 'eggetarian']
+const DIETS: { value: string; label: string }[] = [
+  { value: 'nonveg', label: 'Non-vegetarian' },
+  { value: 'veg', label: 'Vegetarian' },
+  { value: 'eggetarian', label: 'Eggetarian' },
+  { value: 'jain', label: 'Jain' },
+]
+// Canonical values Genie enforces (backend/app/services/constraints.py ALLERGENS) --
+// shown with a friendlier label, but the value sent is always the real one.
+const ALLERGENS: { value: string; label: string }[] = [
+  { value: 'peanut', label: 'Peanut' },
+  { value: 'tree_nut', label: 'Tree nut' },
+  { value: 'dairy', label: 'Dairy' },
+  { value: 'gluten', label: 'Gluten' },
+  { value: 'soy', label: 'Soy' },
+  { value: 'egg', label: 'Egg' },
+  { value: 'shellfish', label: 'Shellfish' },
+]
+
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return <label className="mb-1 block text-xs font-medium text-neutral-600">{children}</label>
+}
+
+const inputClass =
+  'w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm text-neutral-900 outline-none ' +
+  'transition-colors placeholder:text-neutral-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100'
 
 export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => void }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [mode, setMode] = useState<'login' | 'signup' | 'guest'>('login')
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [city, setCity] = useState(CITIES[0])
-  const [diet, setDiet] = useState(DIETS[0])
+  const [address, setAddress] = useState('')
+  const [diet, setDiet] = useState(DIETS[0].value)
+  const [allergens, setAllergens] = useState<string[]>([])
+  const [budget, setBudget] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  function toggleAllergen(v: string) {
+    setAllergens((cur) => (cur.includes(v) ? cur.filter((a) => a !== v) : [...cur, v]))
+  }
+
+  const sharedProfile = {
+    city,
+    diet,
+    allergens,
+    address,
+    budget: budget ? Number(budget) : undefined,
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -20,7 +60,9 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     setBusy(true)
     try {
       const result =
-        mode === 'login' ? await login({ email, password }) : await signup({ email, password, city, diet })
+        mode === 'login'
+          ? await login({ email, password })
+          : await signup({ email, password, name, ...sharedProfile })
       onAuth(result.token, result.user)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong')
@@ -33,7 +75,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     setError(null)
     setBusy(true)
     try {
-      const { token } = await evalToken({ city, diet })
+      const { token } = await evalToken(sharedProfile)
       const user = await getProfile(token)
       onAuth(token, user)
     } catch (err) {
@@ -43,104 +85,190 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     }
   }
 
+  const showProfileFields = mode === 'signup' || mode === 'guest'
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
-      <div className="w-full max-w-sm rounded-xl border border-neutral-200 bg-white p-6 shadow-sm">
-        <h1 className="mb-1 flex items-baseline gap-1.5">
-          <span className="text-2xl font-bold tracking-tight text-neutral-900">twiggy</span>
-          <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Genie</span>
-        </h1>
-        <p className="mb-5 text-sm text-neutral-500">Order food by chatting with Genie.</p>
-
-        <div className="mb-4 flex rounded-lg bg-neutral-100 p-1 text-sm">
-          <button
-            className={`flex-1 rounded-md py-1.5 ${mode === 'login' ? 'bg-white shadow-sm' : 'text-neutral-500'}`}
-            onClick={() => setMode('login')}
-          >
-            Log in
-          </button>
-          <button
-            className={`flex-1 rounded-md py-1.5 ${mode === 'signup' ? 'bg-white shadow-sm' : 'text-neutral-500'}`}
-            onClick={() => setMode('signup')}
-          >
-            Sign up
-          </button>
+    <div className="flex min-h-screen items-center justify-center bg-cream-50 px-4 py-10">
+      <div className="w-full max-w-md">
+        <div className="mb-6 text-center">
+          <h1 className="font-display flex items-center justify-center gap-2 text-3xl font-semibold tracking-tight text-neutral-900">
+            twiggy
+            <span className="rounded-full bg-orange-600 px-2 py-0.5 text-xs font-semibold text-white">
+              Genie
+            </span>
+          </h1>
+          <p className="mt-2 text-sm text-neutral-500">
+            Tell Genie what you eat, and it'll never serve you anything else.
+          </p>
         </div>
 
-        <form onSubmit={submit} className="space-y-3">
-          <input
-            type="email"
-            required
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            placeholder="Password (8+ chars)"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
-          />
-          {mode === 'signup' && (
-            <div className="flex gap-2">
-              <select
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-1/2 rounded-lg border border-neutral-300 px-2 py-2 text-sm"
+        <div className="rounded-2xl border border-neutral-200/70 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.08)]">
+          <div className="mb-5 flex rounded-xl bg-neutral-100 p-1 text-sm">
+            {(['login', 'signup', 'guest'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className={
+                  'flex-1 rounded-lg py-1.5 font-medium capitalize transition-colors ' +
+                  (mode === m ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700')
+                }
               >
-                {CITIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-              <select
-                value={diet}
-                onChange={(e) => setDiet(e.target.value)}
-                className="w-1/2 rounded-lg border border-neutral-300 px-2 py-2 text-sm"
-              >
-                {DIETS.map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-lg bg-orange-600 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {mode === 'login' ? 'Log in' : 'Create account'}
-          </button>
-        </form>
-
-        <div className="my-4 flex items-center gap-2 text-xs text-neutral-400">
-          <div className="h-px flex-1 bg-neutral-200" />
-          or
-          <div className="h-px flex-1 bg-neutral-200" />
-        </div>
-
-        <div className="flex gap-2">
-          <select
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            className="w-1/2 rounded-lg border border-neutral-300 px-2 py-2 text-sm"
-          >
-            {CITIES.map((c) => (
-              <option key={c}>{c}</option>
+                {m === 'guest' ? 'Try as guest' : m}
+              </button>
             ))}
-          </select>
-          <button
-            onClick={tryAsGuest}
-            disabled={busy}
-            className="w-1/2 rounded-lg border border-neutral-300 py-2 text-sm font-medium text-neutral-700 disabled:opacity-50"
-          >
-            Try as guest
-          </button>
+          </div>
+
+          <form onSubmit={mode === 'guest' ? (e) => e.preventDefault() : submit} className="space-y-4">
+            {mode !== 'guest' && (
+              <div className="space-y-3">
+                {mode === 'signup' && (
+                  <div>
+                    <FieldLabel>Name</FieldLabel>
+                    <input
+                      placeholder="What should Genie call you?"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                )}
+                <div>
+                  <FieldLabel>Email</FieldLabel>
+                  <input
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Password</FieldLabel>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="8+ characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            )}
+
+            {showProfileFields && (
+              <div className="space-y-3 border-t border-neutral-100 pt-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <FieldLabel>City</FieldLabel>
+                    <select value={city} onChange={(e) => setCity(e.target.value)} className={inputClass}>
+                      {CITIES.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <FieldLabel>Budget (optional)</FieldLabel>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="e.g. 400"
+                      value={budget}
+                      onChange={(e) => setBudget(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <FieldLabel>Delivery address (optional)</FieldLabel>
+                  <input
+                    placeholder="Flat, street, landmark"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Diet</FieldLabel>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DIETS.map((d) => (
+                      <button
+                        key={d.value}
+                        type="button"
+                        onClick={() => setDiet(d.value)}
+                        className={
+                          'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ' +
+                          (diet === d.value
+                            ? 'border-orange-500 bg-orange-50 text-orange-700'
+                            : 'border-neutral-200 text-neutral-600 hover:border-neutral-300')
+                        }
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <FieldLabel>Allergies Genie must always avoid</FieldLabel>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALLERGENS.map((a) => {
+                      const on = allergens.includes(a.value)
+                      return (
+                        <button
+                          key={a.value}
+                          type="button"
+                          onClick={() => toggleAllergen(a.value)}
+                          aria-pressed={on}
+                          className={
+                            'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ' +
+                            (on
+                              ? 'border-red-400 bg-red-50 text-red-700'
+                              : 'border-neutral-200 text-neutral-600 hover:border-neutral-300')
+                          }
+                        >
+                          {on && <span className="mr-1">&#10003;</span>}
+                          {a.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+                <p className="rounded-lg bg-cream-100 px-3 py-2 text-[11px] leading-relaxed text-neutral-600">
+                  Genie treats your diet and allergies as hard limits, checked in code every time, not just
+                  something it tries to remember -- it can only make them stricter later, never looser, and
+                  it re-checks them again right before any order is placed.
+                </p>
+              </div>
+            )}
+
+            {error && <p className="text-sm text-red-600">{error}</p>}
+
+            {mode === 'guest' ? (
+              <button
+                type="button"
+                onClick={tryAsGuest}
+                disabled={busy}
+                className="w-full rounded-xl bg-neutral-900 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {busy ? 'Setting up your guest session…' : 'Continue as guest'}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}
+              </button>
+            )}
+          </form>
         </div>
+        <p className="mt-4 text-center text-xs text-neutral-400">
+          Guest sessions are fully isolated and perfect for a quick look around.
+        </p>
       </div>
     </div>
   )

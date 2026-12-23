@@ -33,7 +33,7 @@ function DishCard({
 }) {
   const [added, setAdded] = useState(false)
   return (
-    <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-neutral-200/70 bg-white shadow-sm transition-shadow hover:shadow-md">
       <DishIllustration dish={{ name: dish.name, cuisine }} className="h-24 w-full sm:h-28" />
       <div className="p-2.5">
         <span className="flex items-center gap-1.5 text-sm font-medium text-neutral-900">
@@ -58,6 +58,7 @@ function DishCard({
           <span className="text-sm font-semibold text-orange-600">&#8377;{dish.price}</span>
           <span className="flex items-center gap-1.5 text-[11px] text-neutral-400">
             <span>&#9733; {dish.rating}</span>
+            {dish.spice_level > 0 && <span title={`Spice level ${dish.spice_level}/5`}>{'\ud83c\udf36\ufe0f'.repeat(Math.min(dish.spice_level, 3))}</span>}
             <span>{dish.eta_min}m</span>
           </span>
         </div>
@@ -76,20 +77,31 @@ function DishCard({
   )
 }
 
-function ConstraintChips({ maxTotal, city }: { maxTotal: number | null; city?: string }) {
-  if (maxTotal == null && !city) return null
+interface AppliedConstraints {
+  diet?: string
+  allergens?: string[]
+  max_total?: number | null
+  max_eta_min?: number | null
+}
+
+/** What Genie is actually filtering by for this search, straight from the
+ * real applied_constraints the service returned -- never a guess at what the
+ * user "probably" meant. */
+function ConstraintChips({ constraints, city }: { constraints?: AppliedConstraints; city?: string }) {
+  const chips: string[] = []
+  if (constraints?.diet && constraints.diet !== 'nonveg') chips.push(constraints.diet)
+  if (constraints?.max_total != null) chips.push(`Under \u20b9${constraints.max_total}`)
+  if (constraints?.max_eta_min != null) chips.push(`Within ${constraints.max_eta_min}m`)
+  for (const a of constraints?.allergens ?? []) chips.push(`No ${a.replace('_', ' ')}`)
+  if (city) chips.push(city)
+  if (chips.length === 0) return null
   return (
-    <div className="mb-2 flex gap-1.5">
-      {maxTotal != null && (
-        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-          Under &#8377;{maxTotal}
+    <div className="mb-2 flex flex-wrap gap-1.5">
+      {chips.map((c) => (
+        <span key={c} className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-700">
+          {c}
         </span>
-      )}
-      {city && (
-        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
-          {city}
-        </span>
-      )}
+      ))}
     </div>
   )
 }
@@ -120,16 +132,14 @@ export function ResultCards({
   }
 
   if (last.name === 'search_restaurants') {
-    const data = parseResult<SearchRestaurantsResult & { applied_constraints?: { max_total: number | null } }>(
-      last.result,
-    )
+    const data = parseResult<SearchRestaurantsResult & { applied_constraints?: AppliedConstraints }>(last.result)
     const dishes = (data?.restaurants ?? []).flatMap((r) =>
       r.dishes.map((d) => ({ dish: d, restaurantName: r.name, cuisine: r.cuisine })),
     )
     if (dishes.length === 0) return null
     return (
       <div className="mt-2">
-        <ConstraintChips maxTotal={data?.applied_constraints?.max_total ?? null} city={city} />
+        <ConstraintChips constraints={data?.applied_constraints} city={city} />
         <div className="grid grid-cols-2 gap-2">
           {dishes.map(({ dish, restaurantName, cuisine }) => (
             <DishCard

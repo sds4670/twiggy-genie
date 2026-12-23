@@ -3,7 +3,7 @@ from conftest import make_user
 
 from app.core.errors import ServiceError
 from app.models import Order
-from app.services.cart import add_to_cart
+from app.services.cart import add_to_cart, clear_cart, view_cart
 from app.services.orders import cancel_order, place_order, preview_order, track_order
 from sqlalchemy import select
 
@@ -16,6 +16,42 @@ def test_allergen_item_rejected_at_add_to_cart(db):
     with pytest.raises(ServiceError) as e:
         add_to_cart(db, u, dish_id=PEANUT_DISH, quantity=1)
     assert e.value.code == "ALLERGEN"
+
+
+def test_view_cart_includes_restaurant_name(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    cart = view_cart(db, u)
+    assert cart["restaurant_id"] == "R001"
+    assert cart["restaurant_name"]  # real name from the dataset, never invented
+
+
+def test_view_cart_restaurant_name_none_when_empty(db):
+    u = make_user(db, city="Bengaluru")
+    cart = view_cart(db, u)
+    assert cart["restaurant_name"] is None
+
+
+def test_clear_cart_removes_all_items_and_bumps_version(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=2)
+    before_version = view_cart(db, u)["version"]
+    cart = clear_cart(db, u)
+    assert cart["items"] == []
+    assert cart["restaurant_id"] is None
+    assert cart["version"] > before_version
+
+
+def test_clear_cart_invalidates_prior_confirmation(db):
+    """Clearing the cart is a cart mutation like any other -- a prior preview
+    confirmation must no longer be usable afterwards (CLAUDE.md #3)."""
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    clear_cart(db, u)
+    with pytest.raises(ServiceError) as e:
+        place_order(db, u, conf["confirmation_id"])
+    assert e.value.code == "CONF_STALE_CART"
 
 
 def test_reuse_same_confirmation_rejected(db):
