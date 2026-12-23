@@ -492,12 +492,15 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
   display only.
 - **25 km/h constant travel speed + city-centroid distance** — a documented
   simplification; the dataset has no live traffic or precise user geocode.
-- **Free-tier LLM quota is a hard ceiling.** A sustained eval run or a busy demo
-  day can exhaust Gemini's 500 requests/day; the Groq fallback exists but is
-  untested live (no key available this round).
-- **Live order-status-in-chat, preference memory from past orders**: correctly
-  scoped as lower-priority bonus features and not attempted this round, in
-  favor of finishing every mandatory security/correctness item first.
+- **Free-tier LLM quota is a soft ceiling, not a hard one.** Gemini's daily quota
+  exhaustion now automatically fails over to Groq (if `GROQ_API_KEY` is set) with
+  a cooldown so a just-failed provider isn't immediately retried on the next
+  turn; without a Groq key, Gemini quota exhaustion still surfaces as an honest
+  error rather than a silent/fabricated reply.
+- **Order-status SSE stream polls the DB every 2s internally** rather than
+  subscribing to a true write-time event bus — a documented simplification; the
+  client sees a genuine single long-lived push connection either way, and only
+  a real status change is ever pushed.
 
 ---
 
@@ -509,15 +512,17 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Order simulator (background lifecycle advancement) | Done |
 | MCP server, 8 tools at `/mcp` | Done — deployed, verified live with a real MCP client |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
-| Configurable LLM provider fallback (Gemini default, Groq alternative) | Done — Groq path untested live, no key available |
+| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — Groq path untested live, no key available |
 | Quota-aware error classification (daily quota vs. rate limit) | Done |
 | MCP tool-schema caching | Done |
-| Frontend (chat, markdown, result cards, tool-call trace, cart, tracking, voice) | Done |
-| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Harness done; fresh run pending quota reset |
+| Frontend (chat, markdown, result cards, tool-call trace, cart, tracking, voice in+out) | Done |
+| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, see `evals/results.json` |
 | Hinglish affirmation/negation handling | Done |
-| Live order tracking inside the chat stream | **Not implemented** (bonus, deprioritized) |
-| Preference memory from past orders | **Not implemented** (bonus, deprioritized) |
-| Text-to-speech output | **Not implemented** (bonus, deprioritized) |
+| Live order tracking inside the chat stream | Done — real SSE push, `GET /api/orders/stream` |
+| Preference memory from past orders | Done — `GET /api/preferences`, surfaced as a suggested prompt |
+| Reorder a past order with fresh validation | Done — `POST /api/orders/{id}/reorder`, re-validates every item |
+| Text-to-speech output | Done — native `SpeechSynthesisUtterance`, toggle in chat header |
+| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, `.github/workflows/ci.yml` |
 
 ---
 
