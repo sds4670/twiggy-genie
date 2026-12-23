@@ -86,6 +86,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
         tool_call_count = 0
         usage = {"input_tokens": 0, "output_tokens": 0}
         streamed_text_this_turn = False
+        any_text_sent = False
 
         try:
             async for ev in graph.astream_events(state, version="v2"):
@@ -95,6 +96,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                     text = _text_of(getattr(chunk, "content", None))
                     if text:
                         streamed_text_this_turn = True
+                        any_text_sent = True
                         await queue.put(_sse("token", {"text": text}))
                 elif kind == "on_chain_end" and name == "agent":
                     out = data.get("output") or {}
@@ -115,6 +117,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                                 # reaches the user instead of a silent, empty turn.
                                 text = _text_of(m.content)
                                 if text:
+                                    any_text_sent = True
                                     await queue.put(_sse("token", {"text": text}))
                     streamed_text_this_turn = False
                 elif kind == "on_chain_end" and name == "tools":
@@ -156,6 +159,18 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                             "Please try again in a moment.")
             await queue.put(_sse("token", {"text": text}))
             await queue.put(_sse("error", {"message": f"Genie hit an error: {exc}", "kind": kind}))
+            any_text_sent = True
+
+        if not any_text_sent:
+            # Belt-and-suspenders: the turn finished with no exception, but nothing
+            # was ever said to the user (seen live: the last agent reply had neither
+            # tool calls nor any real text -- a genuinely empty provider response).
+            # Never let a turn end in total silence; a short, honest line beats a
+            # blank reply the user (or the eval harness) can't distinguish from a
+            # hang.
+            await queue.put(_sse("token", {
+                "text": "Sorry, I didn't get a clear answer back that time -- could you rephrase, "
+                        "or try again?"}))
 
         with SessionLocal() as db2:
             c = db2.get(Conversation, convo_id)

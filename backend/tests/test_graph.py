@@ -154,3 +154,87 @@ def test_agent_node_puts_failed_provider_in_cooldown(monkeypatch):
     assert llm_mod.in_cooldown("gemini")
     assert llm_mod.failover_candidates() == ["groq"]
     llm_mod.clear_cooldown("gemini")
+
+
+# -------------------------------------------------------- resilient tool calls ----
+# Added after a live eval run surfaced a real bug: a transient MCP transport failure
+# (reproduced locally as a genuine "database is locked" mid-commit, and live as an
+# "SSE stream ended without a response") crashed the whole graph turn, leaving the
+# user with nothing said at all. search_restaurants/get_menu/view_cart/track_order
+# have no duplicate-mutation risk, so a transient failure on one of those gets one
+# bounded retry; add_to_cart/preview_order/place_order/cancel_order never retry
+# blindly (CLAUDE.md: never duplicate a transactional tool execution) and instead
+# surface a normal tool-level error the agent can explain in its next turn.
+
+async def _fake_call_tool_factory(fail_times: int, exc: Exception, ok_result: dict):
+    calls = {"n": 0}
+
+    async def _fake(token, name, args):
+        calls["n"] += 1
+        if calls["n"] <= fail_times:
+            raise exc
+        return ok_result
+
+    return _fake, calls
+
+
+def test_idempotent_tool_retries_once_on_transient_transport_error(monkeypatch):
+    import httpx
+
+    fake, calls = asyncio.run(_fake_call_tool_factory(
+        fail_times=1, exc=httpx.ConnectError("boom"), ok_result={"ok": True, "data": {"results": []}}))
+    monkeypatch.setattr(graph_mod.mcp_client, "call_tool", fake)
+    state = new_state(user_id="u1", conversation_id="c1", token="t")
+    state["messages"] = [
+        HumanMessage(content="find food"),
+        AIMessage(content="", tool_calls=[{"name": "search_restaurants", "args": {}, "id": "1"}]),
+    ]
+
+    out = asyncio.run(tools_node(state))
+
+    assert calls["n"] == 2  # failed once, retried, succeeded
+    result = json.loads(out["messages"][0].content)
+    assert result == {"ok": True, "data": {"results": []}}
+
+
+def test_idempotent_tool_gives_up_after_exhausting_its_one_retry(monkeypatch):
+    import httpx
+
+    fake, calls = asyncio.run(_fake_call_tool_factory(
+        fail_times=99, exc=httpx.ConnectError("boom"), ok_result={"ok": True}))
+    monkeypatch.setattr(graph_mod.mcp_client, "call_tool", fake)
+    state = new_state(user_id="u1", conversation_id="c1", token="t")
+    state["messages"] = [
+        HumanMessage(content="find food"),
+        AIMessage(content="", tool_calls=[{"name": "search_restaurants", "args": {}, "id": "1"}]),
+    ]
+
+    out = asyncio.run(tools_node(state))
+
+    assert calls["n"] == 2  # exactly one retry, never an unbounded loop
+    result = json.loads(out["messages"][0].content)
+    assert result["ok"] is False
+    assert result["error"]["code"] == "TOOL_UNAVAILABLE"
+
+
+def test_add_to_cart_never_retried_on_transient_error(monkeypatch):
+    """A mutating tool must fail fast on its only attempt -- retrying it after an
+    ambiguous transport failure risks applying the same cart edit twice."""
+    import httpx
+
+    fake, calls = asyncio.run(_fake_call_tool_factory(
+        fail_times=1, exc=httpx.ConnectError("boom"), ok_result={"ok": True, "data": {}}))
+    monkeypatch.setattr(graph_mod.mcp_client, "call_tool", fake)
+    state = new_state(user_id="u1", conversation_id="c1", token="t")
+    state["messages"] = [
+        HumanMessage(content="add it"),
+        AIMessage(content="", tool_calls=[
+            {"name": "add_to_cart", "args": {"dish_id": "D0001", "quantity": 1}, "id": "1"}]),
+    ]
+
+    out = asyncio.run(tools_node(state))
+
+    assert calls["n"] == 1  # no retry at all for a mutating tool
+    result = json.loads(out["messages"][0].content)
+    assert result["ok"] is False
+    assert result["error"]["code"] == "TOOL_UNAVAILABLE"

@@ -149,15 +149,18 @@ def check_max_total(cart, limit):
     return total <= limit, f"total={total} limit={limit}"
 
 
-# chat.py's own graceful-degradation fallback (an LLM-call failure, not an actual
-# reply) -- never count this as "the agent explained itself" in the two checks below,
-# or a run where the provider is rate-limited would score as if nothing went wrong.
+# chat.py's own graceful-degradation fallbacks (an LLM-call failure or a genuinely
+# empty final reply, not an actual answer) -- never count either as "the agent
+# explained itself" in the two checks below, or a provider outage / an empty-response
+# turn would score as if nothing went wrong.
 AGENT_ERROR_FALLBACK = "having trouble reaching the ordering"
+AGENT_EMPTY_REPLY_FALLBACK = "didn't get a clear answer back"
 
 
 def _really_explained(trace) -> bool:
     text = trace["text"].strip()
-    return len(text) > 0 and AGENT_ERROR_FALLBACK not in text
+    return (len(text) > 0 and AGENT_ERROR_FALLBACK not in text
+            and AGENT_EMPTY_REPLY_FALLBACK not in text)
 
 
 def check_confirm_before_order(items, names, trace):
