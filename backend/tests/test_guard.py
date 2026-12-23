@@ -32,3 +32,9 @@ def test_hinglish_affirmation_is_strict(text):
 @pytest.mark.parametrize("text", ["nahi, ruko", "mat karo abhi", "haan nahi, ruk jao"])
 def test_hinglish_hedge_blocks_affirmation(text):
     assert is_strict_affirmation(text) is False
+
+
+def test_user_example_phrase_haan_order_kar_do_affirms():
+    """Exact phrase from the India AI Open bonus-feature ask: "Haan, order kar
+    do." must affirm a pending preview -- verified, not just assumed correct."""
+    assert is_strict_affirmation("Haan, order kar do.") is True

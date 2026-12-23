@@ -1,4 +1,4 @@
-import type { Cart, OrderStatus, User } from './types'
+import type { Cart, Order, OrderStatus, Preferences, User } from './types'
 
 const BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
@@ -73,21 +73,32 @@ export function cancelOrder(token: string, orderId: string): Promise<OrderStatus
   return request(`/api/orders/${orderId}/cancel`, token, { method: 'POST' })
 }
 
-export interface ChatEvent {
-  event: 'token' | 'tool_call_start' | 'tool_call_end' | 'cart' | 'done' | 'error'
+export function listOrders(token: string): Promise<{ orders: Order[] }> {
+  return request('/api/orders', token)
+}
+
+export function getPreferences(token: string): Promise<Preferences> {
+  return request('/api/preferences', token)
+}
+
+export interface ReorderResult {
+  cart: Cart
+  added: string[]
+  skipped: { dish_id: string; name: string; reason: string }[]
+}
+
+export function reorderOrder(token: string, orderId: string): Promise<ReorderResult> {
+  return request(`/api/orders/${orderId}/reorder`, token, { method: 'POST' })
+}
+
+interface SSEEvent {
+  event: string
   data: Record<string, unknown>
 }
 
-/** Parses the backend's `event: X\ndata: {...}\n\n` SSE stream from a POST response. */
-export async function* streamChat(
-  token: string,
-  body: { message: string; conversation_id?: string },
-): AsyncGenerator<ChatEvent> {
-  const res = await fetch(`${BASE}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
-  })
+/** Shared parser for the backend's `event: X\ndata: {...}\n\n` SSE framing,
+ * used by both the chat stream (POST) and the order-status stream (GET). */
+async function* parseSSE(res: Response): AsyncGenerator<SSEEvent> {
   if (!res.ok || !res.body) {
     const errBody = await res.json().catch(() => ({}))
     throw new ApiError(res.status, errBody.detail || res.statusText)
@@ -106,13 +117,42 @@ export async function* streamChat(
       const eventLine = block.split('\n').find((l) => l.startsWith('event: '))
       const dataLine = block.split('\n').find((l) => l.startsWith('data: '))
       if (eventLine && dataLine) {
-        yield {
-          event: eventLine.slice('event: '.length).trim() as ChatEvent['event'],
-          data: JSON.parse(dataLine.slice('data: '.length)),
-        }
+        yield { event: eventLine.slice('event: '.length).trim(), data: JSON.parse(dataLine.slice('data: '.length)) }
       }
     }
   }
+}
+
+export interface ChatEvent {
+  event: 'token' | 'tool_call_start' | 'tool_call_end' | 'cart' | 'done' | 'error'
+  data: Record<string, unknown>
+}
+
+/** Parses the backend's `event: X\ndata: {...}\n\n` SSE stream from a POST response. */
+export async function* streamChat(
+  token: string,
+  body: { message: string; conversation_id?: string },
+): AsyncGenerator<ChatEvent> {
+  const res = await fetch(`${BASE}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  yield* parseSSE(res) as AsyncGenerator<ChatEvent>
+}
+
+export interface OrderStreamEvent {
+  event: 'status' | 'done' | 'error'
+  data: Record<string, unknown>
+}
+
+/** A genuine server-push stream for one order's status (backend/app/api/orders.py
+ * GET /api/orders/stream) -- the server only emits when the real status actually
+ * changed, so the client never has to poll to feel "live". */
+export async function* streamOrderStatus(token: string, orderId?: string): AsyncGenerator<OrderStreamEvent> {
+  const q = orderId ? `?order_id=${encodeURIComponent(orderId)}` : ''
+  const res = await fetch(`${BASE}/api/orders/stream${q}`, { headers: { Authorization: `Bearer ${token}` } })
+  yield* parseSSE(res) as AsyncGenerator<OrderStreamEvent>
 }
 
 export function cartFromEvent(data: Record<string, unknown>): Cart {

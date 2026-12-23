@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, cancelOrder, trackOrder } from '../api'
+import { ApiError, cancelOrder, streamOrderStatus } from '../api'
 import type { OrderStatus } from '../types'
 import { StatusTimeline } from './StatusTimeline'
 
 const CANCELLABLE = new Set(['PLACED', 'ACCEPTED', 'PREPARING'])
 const TERMINAL = new Set(['DELIVERED', 'CANCELLED'])
-// Short client-side poll, not a server push -- the backend's simulator (see
-// backend/app/simulator/engine.py) remains the only authoritative source of
-// truth for status; this just re-asks it often enough to feel live without a
-// dedicated order-status SSE stream.
-const POLL_MS = 6000
+const RECONNECT_MS = 4000
 
 function minutesRemaining(order: OrderStatus): number | null {
   if (TERMINAL.has(order.status) || order.eta_min == null) return null
@@ -17,40 +13,68 @@ function minutesRemaining(order: OrderStatus): number | null {
   return Math.max(0, Math.round(order.eta_min - elapsed))
 }
 
-export function OrderTracking({ token }: { token: string }) {
+/** Genuine server-push status (GET /api/orders/stream, a real SSE connection) --
+ * not client-side polling. The stream closes itself once an order is terminal
+ * or after ~10 minutes, so this reconnects a short beat later; that also means
+ * a brand-new order placed through chat gets picked up automatically, since
+ * the stream with no order_id always tracks whichever order is latest. */
+export function OrderTracking({
+  token,
+  onStatusChange,
+}: {
+  token: string
+  onStatusChange?: (order: OrderStatus) => void
+}) {
   const [order, setOrder] = useState<OrderStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const statusRef = useRef<string | null>(null)
-
-  async function refresh() {
-    try {
-      const next = await trackOrder(token)
-      statusRef.current = next.status
-      setOrder(next)
-      setError(null)
-    } catch (err) {
-      statusRef.current = null
-      setOrder(null)
-      setError(err instanceof ApiError ? err.message : 'No orders yet')
-    }
-  }
+  const [reconnectNonce, setReconnectNonce] = useState(0)
+  const prevStatusRef = useRef<string | null>(null)
+  const cancelledRef = useRef(false)
 
   useEffect(() => {
-    refresh()
-    const id = setInterval(() => {
-      if (statusRef.current && TERMINAL.has(statusRef.current)) return
-      refresh()
-    }, POLL_MS)
-    return () => clearInterval(id)
+    cancelledRef.current = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    async function run() {
+      try {
+        for await (const ev of streamOrderStatus(token)) {
+          if (cancelledRef.current) return
+          if (ev.event === 'status') {
+            const next = ev.data as unknown as OrderStatus
+            setOrder(next)
+            setError(null)
+            if (prevStatusRef.current && prevStatusRef.current !== next.status) {
+              onStatusChange?.(next)
+            }
+            prevStatusRef.current = next.status
+          } else if (ev.event === 'error') {
+            setOrder(null)
+            setError((ev.data.message as string) ?? 'No orders yet')
+            prevStatusRef.current = null
+          }
+        }
+      } catch (err) {
+        if (!cancelledRef.current) setError(err instanceof ApiError ? err.message : 'Connection lost')
+      } finally {
+        if (!cancelledRef.current) timer = setTimeout(() => setReconnectNonce((n) => n + 1), RECONNECT_MS)
+      }
+    }
+    run()
+
+    return () => {
+      cancelledRef.current = true
+      if (timer) clearTimeout(timer)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token])
+  }, [token, reconnectNonce])
 
   async function cancel() {
     if (!order) return
     setBusy(true)
     try {
       setOrder(await cancelOrder(token, order.order_id))
+      setReconnectNonce((n) => n + 1)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not cancel')
     } finally {
@@ -68,11 +92,16 @@ export function OrderTracking({ token }: { token: string }) {
         </h2>
         <div className="flex items-center gap-2">
           {order && (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+            <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
               {order.status.replace(/_/g, ' ')}
             </span>
           )}
-          <button onClick={refresh} disabled={busy} className="text-xs text-neutral-400 hover:text-neutral-600">
+          <button
+            onClick={() => setReconnectNonce((n) => n + 1)}
+            disabled={busy}
+            className="text-xs text-neutral-400 hover:text-neutral-600"
+          >
             refresh
           </button>
         </div>

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { cartFromEvent, streamChat } from '../api'
+import { cartFromEvent, getPreferences, streamChat } from '../api'
+import { speak, speechSynthesisSupported, stopSpeaking } from '../lib/speak'
 import { MessageText } from '../lib/markdown'
-import type { Cart, ChatMessage, PreviewStatus, User } from '../types'
+import type { Cart, ChatMessage, OrderStatus, Preferences, PreviewStatus, User } from '../types'
 import { CartDrawer } from './CartDrawer'
 import { CartPanel } from './CartPanel'
+import { OrderHistory } from './OrderHistory'
 import { OrderTracking } from './OrderTracking'
 import { ProfileEditor } from './ProfileEditor'
 import { ResultCards } from './ResultCards'
@@ -16,6 +18,15 @@ const SUGGESTED_PROMPTS = [
   'Find Jain-friendly dinner options',
   'Recommend something without peanuts',
 ]
+
+const STATUS_LABELS: Record<string, string> = {
+  PLACED: 'placed',
+  ACCEPTED: 'accepted by the restaurant',
+  PREPARING: 'being prepared',
+  OUT_FOR_DELIVERY: 'out for delivery',
+  DELIVERED: 'delivered',
+  CANCELLED: 'cancelled',
+}
 
 export function ChatScreen({
   token,
@@ -39,6 +50,8 @@ export function ChatScreen({
   })
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [preferences, setPreferences] = useState<Preferences | null>(null)
+  const [voiceOutputOn, setVoiceOutputOn] = useState(false)
   const conversationId = useRef<string | undefined>(undefined)
   const lastUserText = useRef<string>('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -47,19 +60,46 @@ export function ChatScreen({
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
 
+  useEffect(() => {
+    getPreferences(token)
+      .then(setPreferences)
+      .catch(() => setPreferences(null))
+  }, [token])
+
+  function pushSystemMessage(text: string) {
+    setMessages((m) => [...m, { role: 'assistant', text, toolCalls: [], system: true }])
+  }
+
+  function handleOrderStatusChange(order: OrderStatus) {
+    const label = STATUS_LABELS[order.status] ?? order.status.toLowerCase()
+    const text = `Order update: your order is now ${label}.`
+    pushSystemMessage(text)
+    if (voiceOutputOn) speak(text)
+  }
+
+  function handleReordered(skipped: { name: string; reason: string }[]) {
+    pushSystemMessage(
+      skipped.length === 0
+        ? 'Added your past order back to the cart. Ask Genie to preview it before confirming.'
+        : `Added what's still available back to the cart. Skipped: ${skipped.map((s) => s.name).join(', ')}.`,
+    )
+  }
+
   async function send(text: string) {
     if (!text.trim() || busy) return
     lastUserText.current = text
     setBusy(true)
     setMessages((m) => [...m, { role: 'user', text, toolCalls: [] }, { role: 'assistant', text: '', toolCalls: [] }])
     setInput('')
+    let fullText = ''
     try {
       for await (const ev of streamChat(token, { message: text, conversation_id: conversationId.current })) {
         setMessages((m) => {
           const next = [...m]
           const last = { ...next[next.length - 1] }
           if (ev.event === 'token') {
-            last.text += (ev.data.text as string) ?? ''
+            fullText += (ev.data.text as string) ?? ''
+            last.text = fullText
           } else if (ev.event === 'tool_call_start') {
             last.toolCalls = [...last.toolCalls, { name: ev.data.name as string, args: ev.data.args as Record<string, unknown> }]
           } else if (ev.event === 'tool_call_end') {
@@ -83,6 +123,7 @@ export function ChatScreen({
           })
         }
       }
+      if (voiceOutputOn && fullText) speak(fullText)
     } catch {
       setMessages((m) => {
         const next = [...m]
@@ -95,6 +136,7 @@ export function ChatScreen({
   }
 
   const cartCount = cart?.items.reduce((n, it) => n + it.quantity, 0) ?? 0
+  const usualDish = preferences?.top_dishes[0]
 
   const ordersPanel = (
     <>
@@ -109,7 +151,8 @@ export function ChatScreen({
         budget={user.budget}
         address={user.address}
       />
-      <OrderTracking token={token} />
+      <OrderTracking token={token} onStatusChange={handleOrderStatusChange} />
+      <OrderHistory token={token} onCartChange={setCart} onReordered={handleReordered} />
     </>
   )
 
@@ -126,6 +169,19 @@ export function ChatScreen({
           </div>
         </div>
         <div className="flex items-center gap-3">
+          {speechSynthesisSupported() && (
+            <button
+              onClick={() => {
+                const next = !voiceOutputOn
+                setVoiceOutputOn(next)
+                if (!next) stopSpeaking()
+              }}
+              title={voiceOutputOn ? 'Voice replies on -- click to mute' : 'Turn on voice replies'}
+              className={'text-xs ' + (voiceOutputOn ? 'text-orange-600' : 'text-neutral-400 hover:text-neutral-600')}
+            >
+              {voiceOutputOn ? '\u{1F50A}' : '\u{1F507}'}
+            </button>
+          )}
           <button
             onClick={() => setProfileOpen(true)}
             className="hidden items-center gap-1 text-xs text-neutral-500 hover:text-orange-600 sm:flex"
@@ -155,6 +211,14 @@ export function ChatScreen({
                   Ask in plain English or Hinglish -- Genie will never relax your diet or allergy limits.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
+                  {usualDish && (
+                    <button
+                      onClick={() => send(`Order me my usual, ${usualDish.name}`)}
+                      className="rounded-full border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-700 transition-colors hover:border-orange-400"
+                    >
+                      &#11088; Order your usual: {usualDish.name}
+                    </button>
+                  )}
                   {SUGGESTED_PROMPTS.map((p) => (
                     <button
                       key={p}
@@ -170,6 +234,15 @@ export function ChatScreen({
             {messages.map((m, i) => {
               const isLast = i === messages.length - 1
               const loading = m.role === 'assistant' && busy && isLast && !m.text
+              if (m.system) {
+                return (
+                  <div key={i} className="animate-fade-in-up flex justify-center">
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-700">
+                      {m.text}
+                    </span>
+                  </div>
+                )
+              }
               return (
                 <div key={i} className={'animate-fade-in-up flex gap-2 ' + (m.role === 'user' ? 'flex-row-reverse' : '')}>
                   {m.role === 'assistant' && (

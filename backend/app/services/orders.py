@@ -13,6 +13,7 @@ from ..core.errors import ServiceError
 from ..models import Cart, Confirmation, Dish, Order, OrderEvent, OrderItem, Restaurant, User
 from . import constraints as C
 from .audit import write_audit
+from .cart import add_to_cart, clear_cart, view_cart
 from .search import user_location
 from ..simulator.engine import schedule_next
 
@@ -155,3 +156,55 @@ def cancel_order(db: Session, user: User, order_id: str) -> dict:
     db.add(OrderEvent(order_id=order.id, status="CANCELLED"))
     db.commit()
     return {"order_id": order.id, "status": order.status}
+
+
+def list_orders(db: Session, user: User, limit: int = 20) -> dict:
+    orders = db.scalars(select(Order).where(Order.user_id == user.id)
+                        .order_by(Order.placed_at.desc()).limit(limit)).all()
+    return {"orders": [
+        {"order_id": o.id, "restaurant_id": o.restaurant_id, "status": o.status, "total": o.total,
+         "placed_at": o.placed_at,
+         "items": [{"dish_id": it.dish_id, "name": it.name, "quantity": it.quantity} for it in o.items]}
+        for o in orders
+    ]}
+
+
+def preferences(db: Session, user: User) -> dict:
+    """Derived purely from the user's OWN past orders -- never invented, never
+    shared across users. Informational/ranking only (e.g. a frontend "reorder
+    your usual" suggestion): a repeat dish still goes through the exact same
+    add_to_cart validation as a brand-new one, so this can never silently
+    relax a diet/allergen/budget constraint (CLAUDE.md #4)."""
+    orders = db.scalars(select(Order).where(Order.user_id == user.id)).all()
+    dish_counts: dict[str, dict] = {}
+    restaurant_counts: dict[str, int] = {}
+    for o in orders:
+        restaurant_counts[o.restaurant_id] = restaurant_counts.get(o.restaurant_id, 0) + 1
+        for it in o.items:
+            entry = dish_counts.setdefault(it.dish_id, {"dish_id": it.dish_id, "name": it.name, "count": 0})
+            entry["count"] += it.quantity
+    top_dishes = sorted(dish_counts.values(), key=lambda d: -d["count"])[:5]
+    favorite_restaurant_id = max(restaurant_counts, key=restaurant_counts.get) if restaurant_counts else None
+    return {"order_count": len(orders), "top_dishes": top_dishes, "favorite_restaurant_id": favorite_restaurant_id}
+
+
+def reorder(db: Session, user: User, order_id: str) -> dict:
+    """Re-adds a past order's items to a FRESH cart, one at a time, through the
+    normal add_to_cart() path -- every diet/allergen/budget/open/city check
+    re-runs exactly as it would for a brand-new order (a dish that's since
+    become unavailable, or a restaurant that's since closed, is reported in
+    `skipped`, not silently included). Never places anything itself: the
+    user/agent still needs preview_order + an explicit confirmation afterwards,
+    same as any other cart (CLAUDE.md #8) -- reorder only fills the cart."""
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.id))
+    if not order:
+        raise ServiceError("ORDER_NOT_FOUND", "no such order")
+    clear_cart(db, user)  # start from empty so reorder is deterministic, not additive to whatever was there
+    added, skipped = [], []
+    for it in order.items:
+        try:
+            add_to_cart(db, user, dish_id=it.dish_id, quantity=it.quantity, operation="add")
+            added.append(it.dish_id)
+        except ServiceError as e:
+            skipped.append({"dish_id": it.dish_id, "name": it.name, "reason": e.code})
+    return {"cart": view_cart(db, user), "added": added, "skipped": skipped}

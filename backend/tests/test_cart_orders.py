@@ -2,9 +2,10 @@ import pytest
 from conftest import make_user
 
 from app.core.errors import ServiceError
-from app.models import Order
+from app.models import Order, Restaurant
 from app.services.cart import add_to_cart, clear_cart, view_cart
-from app.services.orders import cancel_order, place_order, preview_order, track_order
+from app.services.orders import (cancel_order, list_orders, place_order, preferences, preview_order,
+                                 reorder, track_order)
 from sqlalchemy import select
 
 SAFE_DISH = "D0001"  # R001, no allergens, veg, Rs 343
@@ -52,6 +53,109 @@ def test_clear_cart_invalidates_prior_confirmation(db):
     with pytest.raises(ServiceError) as e:
         place_order(db, u, conf["confirmation_id"])
     assert e.value.code == "CONF_STALE_CART"
+
+
+def test_list_orders_returns_own_orders_newest_first(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    place_order(db, u, conf["confirmation_id"])
+    out = list_orders(db, u)
+    assert len(out["orders"]) == 1
+    assert out["orders"][0]["items"][0]["dish_id"] == SAFE_DISH
+
+
+def test_list_orders_does_not_leak_other_users_orders(db):
+    owner = make_user(db, city="Bengaluru")
+    add_to_cart(db, owner, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, owner)
+    place_order(db, owner, conf["confirmation_id"])
+    other = make_user(db, city="Bengaluru")
+    assert list_orders(db, other)["orders"] == []
+
+
+def test_preferences_counts_real_past_orders(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=2)
+    conf = preview_order(db, u)
+    place_order(db, u, conf["confirmation_id"])
+    prefs = preferences(db, u)
+    assert prefs["order_count"] == 1
+    assert prefs["top_dishes"][0]["dish_id"] == SAFE_DISH
+    assert prefs["top_dishes"][0]["count"] == 2
+    assert prefs["favorite_restaurant_id"] == "R001"
+
+
+def test_preferences_empty_for_new_user(db):
+    u = make_user(db, city="Bengaluru")
+    prefs = preferences(db, u)
+    assert prefs == {"order_count": 0, "top_dishes": [], "favorite_restaurant_id": None}
+
+
+def test_reorder_repopulates_cart_from_past_order(db):
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    placed = place_order(db, u, conf["confirmation_id"])
+    result = reorder(db, u, placed["order_id"])
+    assert result["added"] == [SAFE_DISH]
+    assert result["skipped"] == []
+    assert result["cart"]["items"][0]["dish_id"] == SAFE_DISH
+    # Reorder only fills the cart -- it must NOT place anything itself.
+    assert list_orders(db, u)["orders"] == [list_orders(db, u)["orders"][0]]  # still just the one order
+
+
+def test_reorder_reruns_real_validation_and_reports_skipped_items(db):
+    """A dish that's since become unavailable (closed restaurant) must be
+    reported as skipped, not silently added -- reorder re-validates exactly
+    like a brand-new add_to_cart, never bypasses it."""
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    placed = place_order(db, u, conf["confirmation_id"])
+
+    rest = db.get(Restaurant, "R001")
+    rest.is_open = False
+    db.commit()
+    try:
+        result = reorder(db, u, placed["order_id"])
+        assert result["added"] == []
+        assert result["skipped"][0]["dish_id"] == SAFE_DISH
+        assert result["skipped"][0]["reason"] == "RESTAURANT_CLOSED"
+    finally:
+        rest.is_open = True
+        db.commit()
+
+
+def test_orders_stream_emits_status_then_terminal_done(client, db):
+    """A real end-to-end check of the SSE order-status stream (not just the
+    service function): places an order, cancels it so the very first poll tick
+    is already terminal, and asserts the stream actually emits a status event
+    plus a closing "done" event instead of hanging."""
+    from app.core.security import make_token
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    placed = place_order(db, u, conf["confirmation_id"])
+    cancel_order(db, u, placed["order_id"])
+    token = make_token(u.id, 1)
+
+    with client.stream("GET", "/api/orders/stream", headers={"Authorization": f"Bearer {token}"}) as resp:
+        body = "".join(resp.iter_text())
+    assert "event: status" in body
+    assert "CANCELLED" in body
+    assert "event: done" in body
+
+
+def test_reorder_rejects_other_users_order(db):
+    owner = make_user(db, city="Bengaluru")
+    add_to_cart(db, owner, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, owner)
+    placed = place_order(db, owner, conf["confirmation_id"])
+    other = make_user(db, city="Bengaluru")
+    with pytest.raises(ServiceError) as e:
+        reorder(db, other, placed["order_id"])
+    assert e.value.code == "ORDER_NOT_FOUND"
 
 
 def test_reuse_same_confirmation_rejected(db):

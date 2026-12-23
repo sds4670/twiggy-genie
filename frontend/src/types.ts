@@ -50,6 +50,21 @@ export interface OrderStatus {
   history: OrderEvent[]
 }
 
+export interface Order {
+  order_id: string
+  restaurant_id: string
+  status: string
+  total: number
+  placed_at: string
+  items: { dish_id: string; name: string; quantity: number }[]
+}
+
+export interface Preferences {
+  order_count: number
+  top_dishes: { dish_id: string; name: string; count: number }[]
+  favorite_restaurant_id: string | null
+}
+
 export type Role = 'user' | 'assistant'
 
 export interface ToolCall {
@@ -107,4 +122,8 @@ export interface ChatMessage {
   text: string
   toolCalls: ToolCall[]
   failed?: boolean
+  /** An inline status note (e.g. "Your order is now out for delivery"), not an
+   * actual LLM reply -- rendered distinctly, never sent back as conversation
+   * history. */
+  system?: boolean
 }
