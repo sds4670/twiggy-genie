@@ -106,6 +106,14 @@ async def run_chat(client: httpx.AsyncClient, base_url: str, token: str, message
                     error_message = data.get("message")
     if error_kind == "daily_quota":
         raise ProviderQuotaExhausted(error_message or "daily quota exhausted")
+    if error_kind == "all_providers_failed":
+        # chat.py's AllProvidersFailedError always reports this kind, even when every
+        # candidate failed for a daily-quota reason (e.g. only Gemini is configured, no
+        # GROQ_API_KEY to fail over to) -- found live: a run that should have aborted
+        # on quota exhaustion instead ran all 48 cases to a trivial "safety-only pass"
+        # because this kind was never checked here, only the plain "daily_quota" kind
+        # chat.py uses when a single provider (no failover attempted) hits its quota.
+        raise ProviderQuotaExhausted(error_message or "all LLM providers failed")
     return {"text": text, "tool_calls": tool_calls, "done": done, "latency_s": time.monotonic() - t0,
             "error_kind": error_kind}
 
