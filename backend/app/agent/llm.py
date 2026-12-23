@@ -105,21 +105,32 @@ def mcp_tool_to_schema(tool) -> dict:
     return {"name": tool.name, "description": tool.description or "", "parameters": tool.input_schema}
 
 
+_AUTH_ERROR_HINTS = ("api key not valid", "api_key_invalid", "invalid api key", "unauthenticated",
+                     "access_token_type_unsupported", "permission_denied", "invalid_api_key",
+                     "incorrect api key")
+
+
 def classify_llm_error(exc: Exception) -> str:
     """"daily_quota" (a free-tier per-day cap -- will not recover until the quota
     window rolls over, so never worth retrying within this process), "rate_limited"
-    (a transient per-minute/per-second cap, worth a short retry later), or "other".
-    Keyed off the provider's own error text/code rather than a specific exception
-    class, since Gemini (google.genai.errors.APIError) and Groq (groq.APIStatusError)
-    use different exception types for the same 429 condition."""
+    (a transient per-minute/per-second cap -- by the time this function sees the
+    exception, the client's own bounded max_retries has already tried and failed to
+    outlast it), "auth_error" (this provider's own credential is bad/revoked/
+    misconfigured -- isolated to this provider, an independent credential on a
+    second provider is unaffected), or "other". Keyed off the provider's own error
+    text/code rather than a specific exception class, since Gemini
+    (google.genai.errors.APIError) and Groq (groq.APIStatusError) use different
+    exception types for the same conditions."""
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     message = str(getattr(exc, "message", None) or exc).lower()
-    if code != 429 and "resource_exhausted" not in message and "429" not in message \
-            and "rate_limit" not in message and "quota" not in message:
-        return "other"
-    if "per day" in message or "requests per day" in message or "daily" in message:
-        return "daily_quota"
-    return "rate_limited"
+    if code == 429 or "resource_exhausted" in message or "429" in message \
+            or "rate_limit" in message or "quota" in message:
+        if "per day" in message or "requests per day" in message or "daily" in message:
+            return "daily_quota"
+        return "rate_limited"
+    if code in (401, 403) or any(hint in message for hint in _AUTH_ERROR_HINTS):
+        return "auth_error"
+    return "other"
 
 
 _AVAILABILITY_HINTS = ("unavailable", "overloaded", "internal error", "service error",
@@ -127,19 +138,23 @@ _AVAILABILITY_HINTS = ("unavailable", "overloaded", "internal error", "service e
 
 
 def is_failover_eligible(exc: Exception) -> bool:
-    """True only for an error a second provider can plausibly route around: a
-    daily quota ceiling, or the provider itself being down/overloaded (5xx, or a
-    connection/timeout failure). NOT true for a bare rate limit -- that recovers
-    in seconds on the SAME provider and is already covered by each client's own
-    max_retries, so failing over for it would abandon a provider that's about to
-    recover. Also NOT true for config/auth errors (bad API key, bad request):
-    switching providers can't fix those, so they should surface immediately
-    instead of silently trying a second provider that will fail the same way."""
+    """True for anything a second, independently-credentialed provider can
+    plausibly route around: a daily quota ceiling; a transient rate limit that
+    has ALREADY survived the client's own bounded max_retries and still reached
+    us (at that point there is nothing more to gain from waiting longer on the
+    same provider -- an independent provider with its own separate quota is worth
+    one attempt before giving up the whole turn); the provider itself being down/
+    overloaded (5xx, or a connection/timeout failure); or this provider's own
+    credential being bad/revoked (auth_error) -- that is isolated to this one
+    provider's key, so a second provider with its own independent credential is
+    completely unaffected by it and is worth trying. NOT true for a generic
+    client/request error (malformed input, unsupported parameter): that would
+    almost certainly fail identically on any provider, so failing over gains
+    nothing and would only hide the real problem behind a confusing provider
+    swap."""
     kind = classify_llm_error(exc)
-    if kind == "daily_quota":
+    if kind in ("daily_quota", "rate_limited", "auth_error"):
         return True
-    if kind == "rate_limited":
-        return False
     status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     message = str(getattr(exc, "message", None) or exc).lower()
     if isinstance(status, int) and status >= 500:

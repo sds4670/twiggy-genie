@@ -77,21 +77,42 @@ def test_agent_node_fails_over_to_groq_on_provider_outage(monkeypatch):
 
 
 def test_agent_node_does_not_failover_on_non_eligible_error(monkeypatch):
-    """A config/auth error (bad API key) can't be fixed by switching providers --
-    it must raise immediately, never silently try the secondary provider."""
+    """A malformed-request error (bad parameter, unsupported schema) would almost
+    certainly fail identically on a second provider too -- it must raise
+    immediately, never silently try the secondary provider for no real gain."""
     attempted: list[str] = []
 
     def fake_build_llm(provider=None):
         attempted.append(provider)
-        return _FakeLLM(provider, fail_message="401 API key not valid")
+        return _FakeLLM(provider, fail_message="400 Invalid value for 'temperature'")
 
     monkeypatch.setattr(graph_mod.mcp_client, "list_tool_schemas", _fake_list_tool_schemas)
     monkeypatch.setattr(graph_mod, "failover_candidates", lambda: ["gemini", "groq"])
     monkeypatch.setattr(graph_mod, "build_llm", fake_build_llm)
 
-    with pytest.raises(RuntimeError, match="401 API key not valid"):
+    with pytest.raises(RuntimeError, match="400 Invalid value"):
         asyncio.run(agent_node(_state_with_one_message()))
     assert attempted == ["gemini"]
+
+
+def test_agent_node_fails_over_to_groq_on_gemini_auth_error(monkeypatch):
+    """The exact live production scenario (24 Dec): Gemini's own API key was
+    invalid (401 UNAUTHENTICATED), and the agent gave up immediately instead of
+    trying Groq -- even though Groq was configured with its own, unaffected
+    credential. A bad key on one provider says nothing about whether an
+    independently-credentialed second provider works."""
+    from app.agent import llm as llm_mod
+    llm_mod.clear_cooldown("gemini")
+    monkeypatch.setattr(graph_mod.mcp_client, "list_tool_schemas", _fake_list_tool_schemas)
+    monkeypatch.setattr(graph_mod, "failover_candidates", lambda: ["gemini", "groq"])
+    monkeypatch.setattr(graph_mod, "build_llm", lambda provider=None: _FakeLLM(
+        provider, fail_message="API key not valid. Please pass a valid API key." if provider == "gemini" else None))
+
+    out = asyncio.run(agent_node(_state_with_one_message()))
+
+    assert out["last_llm_provider"] == "groq"
+    assert out["messages"][0].content == "reply from groq"
+    llm_mod.clear_cooldown("gemini")
 
 
 def test_agent_node_raises_all_providers_failed_when_both_eligible_errors(monkeypatch):

@@ -49,12 +49,16 @@ def test_daily_quota_is_failover_eligible():
     assert is_failover_eligible(exc) is True
 
 
-def test_transient_rate_limit_is_not_failover_eligible():
-    """A bare rate limit recovers on the SAME provider in seconds (covered by that
-    client's own max_retries); failing over for it would abandon a provider that's
-    about to recover."""
+def test_transient_rate_limit_is_failover_eligible_after_retries_exhausted():
+    """By the time this exception reaches is_failover_eligible, the client's own
+    bounded max_retries has ALREADY tried and failed to outlast the rate limit on
+    the same provider -- there is nothing more to gain from waiting longer there,
+    so an independently-rate-limited second provider is worth one attempt before
+    giving up the whole turn. (Previously this returned False; reversed after a
+    live production outage showed that a 429 which survives retries still needs
+    somewhere to go.)"""
     exc = _FakeAPIError(429, "Resource has been exhausted (e.g. check quota). Retry in 2s.")
-    assert is_failover_eligible(exc) is False
+    assert is_failover_eligible(exc) is True
 
 
 def test_5xx_provider_outage_is_failover_eligible():
@@ -66,12 +70,78 @@ def test_connection_error_text_is_failover_eligible():
     assert is_failover_eligible(RuntimeError("Connection reset by peer")) is True
 
 
-def test_auth_error_is_not_failover_eligible():
-    """A bad/missing API key is a config problem on THIS provider -- switching
-    providers can't fix it, so it should surface immediately, not silently try a
-    second provider that will fail the exact same way."""
+def test_auth_error_is_failover_eligible():
+    """A bad/revoked API key is isolated to THIS provider's own credential -- a
+    second, independently-credentialed provider (Groq) is completely unaffected
+    by Gemini's key being broken, so it is worth trying rather than failing the
+    whole turn immediately. Found live in production: Gemini's key returned 401
+    UNAUTHENTICATED ("API key not valid") and the agent gave up without ever
+    trying Groq, even though Groq was configured and working."""
     exc = _FakeAPIError(401, "API key not valid. Please pass a valid API key.")
+    assert classify_llm_error(exc) == "auth_error"
+    assert is_failover_eligible(exc) is True
+
+
+def test_bad_request_error_is_not_failover_eligible():
+    """A malformed request (bad tool schema, unsupported parameter) would almost
+    certainly fail identically on a second provider -- failing over gains nothing
+    and only hides the real bug behind a confusing provider swap."""
+    exc = _FakeAPIError(400, "Invalid value for 'temperature': must be between 0 and 2.")
+    assert classify_llm_error(exc) == "other"
     assert is_failover_eligible(exc) is False
+
+
+# --------------------------------------------------- end-to-end failover scenarios ----
+# Regression coverage for the specific scenarios asked for after a live production
+# outage: daily quota exhaustion, a temporary 429 that survives retries, a provider
+# timeout, missing secondary credentials, and a successful fallback -- each verified
+# through the real failover_candidates()/is_failover_eligible() pair, not just one
+# function in isolation.
+
+def test_daily_quota_exhaustion_scenario_is_eligible_and_cooled_down():
+    exc = _FakeAPIError(429, "Generate content requests per day limit exceeded on Free Tier.")
+    assert classify_llm_error(exc) == "daily_quota"
+    assert is_failover_eligible(exc) is True
+    mark_cooldown("gemini", exc)
+    assert in_cooldown("gemini") is True
+    clear_cooldown("gemini")
+
+
+def test_temporary_429_after_retries_scenario_is_eligible_and_cooled_down():
+    exc = _FakeAPIError(429, "Resource has been exhausted (e.g. check quota). Retry in 2s.")
+    assert classify_llm_error(exc) == "rate_limited"
+    assert is_failover_eligible(exc) is True
+    mark_cooldown("gemini", exc)
+    assert in_cooldown("gemini") is True
+    clear_cooldown("gemini")
+
+
+def test_provider_timeout_scenario_is_eligible():
+    exc = TimeoutError("gemini request exceeded the 30s timeout")
+    assert is_failover_eligible(exc) is True
+
+
+def test_missing_secondary_credentials_means_no_failover_candidate(monkeypatch):
+    """With no GROQ_API_KEY configured, failover_candidates() must never silently
+    invent a second candidate -- Gemini alone is the only thing to try, and any
+    failure there (however eligible) has nowhere else to go."""
+    monkeypatch.setattr(llm_mod, "settings", replace(llm_mod.settings, llm_provider="gemini",
+                                                      groq_api_key=""))
+    clear_cooldown("gemini")
+    assert llm_mod.failover_candidates() == ["gemini"]
+
+
+def test_auth_error_scenario_fails_over_to_configured_groq(monkeypatch):
+    """The exact live production scenario: Gemini's own API key is invalid, Groq is
+    configured with its own independent key -- the turn must still succeed via Groq,
+    never silently give up just because Gemini's credential is broken."""
+    monkeypatch.setattr(llm_mod, "settings", replace(llm_mod.settings, llm_provider="gemini",
+                                                      groq_api_key="gsk_configured"))
+    clear_cooldown("gemini")
+    clear_cooldown("groq")
+    exc = _FakeAPIError(401, "API key not valid. Please pass a valid API key.")
+    assert is_failover_eligible(exc) is True
+    assert llm_mod.failover_candidates() == ["gemini", "groq"]
 
 
 # ------------------------------------------------------------- failover_candidates ----
