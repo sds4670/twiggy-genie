@@ -151,6 +151,26 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   curl stream, and every new REST route against both a local smoke-test backend and the
   live Render deployment.
 
+- [x] T14 Phases 3/5/6 (24 Dec, continuation of the same instruction). **Phase 3**: fresh
+  40-intent + 8-adversarial eval run against the live deployment post-Phase-1/2/4 --
+  assertion success 0.922, new stricter `task_complete_rate` 0.5 (20/40, 14 of the
+  remaining 20 are safety-only-compliant, not unsafe), 0 allergen/diet/budget
+  violations, 8/8 adversarial pass. Remaining FAILs are the same pre-existing gaps
+  already in PLAN.md (silent turn on an ambiguous ask, missed explanation on a refused
+  unsafe item), confirmed by per-repeat results to be LLM non-determinism across 5
+  repeats of the same ~8 intents, not a regression from this session's code -- not
+  re-run again to chase a better number. Results in `evals/results.json`. **Phase 5**:
+  updated README/AI_USAGE/PLAN for Phase 1/2/4; new `PROJECT_GUIDE.md` (modules, request
+  lifecycle, LangGraph nodes/edges/state, all 8 MCP tools with real request/response
+  shapes, auth/constraint/confirmation design, SSE streaming, eval methodology, 30+
+  interview Q&A cross-referencing the existing `INTERVIEW_PREP.md`, 3-day study plan).
+  **Phase 6**: fetched the reference competitor's own README (no code read/copied)
+  for an honest comparison, and wrote `FINAL_REPORT.md` (mandatory/bonus compliance
+  table, real eval numbers, live URLs, MCP connection instructions via `/api/eval/token`,
+  security audit findings, known limitations incl. no browser tool and an untested-live
+  Groq path, final submission checklist). Live backend/frontend reconfirmed reachable
+  (`/health` 200) after all doc pushes.
+
 ## Schedule
 | Day | Goal |
 |---|---|
