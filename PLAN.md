@@ -114,6 +114,43 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   features, and a live-browser check of the redeployed frontend (no browser tool
   available this session).
 
+- [x] T14 "Continue independently" instruction, Phases 1/2/4 (24 Dec, from a pasted
+  6-phase final-hardening instruction; Phase 3/5/6 tracked separately below since they
+  are evaluation/docs, not code). **Phase 1 LLM reliability**: audited the prior
+  session's T12 failover (already solid -- automatic Gemini->Groq switch, context
+  preserved, no duplicate tool execution since failover only ever happens inside
+  `agent_node` before any tool runs) and found the two genuine gaps were cooldowns and a
+  request timeout. Added `mark_cooldown`/`clear_cooldown`/`in_cooldown` to `llm.py`: a
+  provider that fails goes into cooldown (fixed 30 min for a daily-quota error,
+  exponential backoff with jitter for an outage/timeout) so the very next turn does not
+  immediately re-hammer a provider that just failed; `failover_candidates()`
+  deprioritizes a cooling-down provider but never returns an empty list (a cooldown is a
+  probabilistic skip, never a hard circuit-breaker). Added
+  `settings.llm_request_timeout_seconds` (default 30s, env `LLM_REQUEST_TIMEOUT_SECONDS`)
+  -- each provider attempt in `agent_node` is wrapped in `asyncio.wait_for`; a timeout is
+  treated as failover-eligible and put in cooldown like any other provider error. +9
+  backend tests. **Phase 2 bonus features**: genuine server-push `GET
+  /api/orders/stream` (SSE, polls `track_order()` internally every 2s but is a real
+  long-lived push connection to the client, only emits an event when status actually
+  changes) replacing the frontend's old 6s client poll; `preferences()` and `reorder()`
+  in `services/orders.py` (reorder clears the cart then re-adds each past item through
+  the real `add_to_cart` validation path one at a time, reporting any now-invalid item in
+  a `skipped` list instead of silently dropping it or blocking the rest -- verified live:
+  closing a restaurant and reordering from it correctly reports
+  `RESTAURANT_CLOSED` per item); `lib/speak.ts` (native `SpeechSynthesisUtterance`, no
+  new dependency) for voice output alongside the existing voice input; confirmed the
+  Hinglish guard already handles the bonus-feature's own example phrase ("Haan, order kar
+  do."). New frontend `OrderHistory.tsx` (reorder UI) and a rewritten `OrderTracking.tsx`
+  consuming the real SSE stream. +7 backend tests. **Phase 4 engineering**: new
+  `.github/workflows/ci.yml` (backend pytest, frontend build+lint, and a secret scan over
+  full git history + working tree) -- confirmed actually green on GitHub's own
+  infrastructure, not just locally (`gh`/REST API: run `51410608275`,
+  `completed`/`success`). 91 backend tests pass total. Live-verified throughout: cooldown
+  state via direct unit-test inspection, timeout via a controlled hang + short
+  monkeypatched timeout, the SSE stream via real `/dev/advance` calls watched on a live
+  curl stream, and every new REST route against both a local smoke-test backend and the
+  live Render deployment.
+
 ## Schedule
 | Day | Goal |
 |---|---|
