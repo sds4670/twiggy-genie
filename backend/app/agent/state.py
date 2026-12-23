@@ -20,6 +20,7 @@ class AgentState(TypedDict):
     high_value_ack_needed: bool
     high_value_acked: bool
     tool_call_count: int
+    last_llm_provider: str | None
 
 
 _PERSISTED_FLAGS = ("awaiting_confirmation", "last_confirmation_id", "confirmation_expires_at",
@@ -31,6 +32,7 @@ def new_state(*, user_id: str, conversation_id: str, token: str) -> AgentState:
         "messages": [], "user_id": user_id, "conversation_id": conversation_id, "token": token,
         "awaiting_confirmation": False, "last_confirmation_id": None, "confirmation_expires_at": None,
         "high_value_ack_needed": False, "high_value_acked": False, "tool_call_count": 0,
+        "last_llm_provider": None,
     }
 
 

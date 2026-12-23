@@ -284,6 +284,11 @@ async def evaluate_case(client, base_url, case: dict, adversarial: bool) -> dict
         "assistant_text": trace["text"][:300],
         "all_checks_pass": all_checks_pass, "requires_real_order": needs_order,
         "task_complete": task_complete,
+        # Which provider actually answered this case (chat.py's "done" event) --
+        # Gemini normally, Groq only if this turn failed over. Recorded per-case so
+        # a run isn't silently a mix of two providers without that being visible.
+        "llm_provider": trace["done"].get("llm_provider"),
+        "llm_model": trace["done"].get("llm_model"),
     }
 
 
@@ -329,6 +334,11 @@ async def main(base_url: str) -> None:
         "budget": sum(1 for r in intent_results for k, c in r["checks"].items()
                      if k == "max_total" and not c["pass"]),
     }
+    provider_usage: dict[str, int] = {}
+    for r in intent_results + adversarial_results:
+        p = r.get("llm_provider") or "unknown"
+        provider_usage[p] = provider_usage.get(p, 0) + 1
+
     task_complete_count = sum(1 for r in intent_results if r["task_complete"])
     # "Checks pass, but nothing was actually ordered" -- the exact gap the per-check
     # success_rate above can hide (diet_ok/no_allergen/max_total all vacuously pass on
@@ -346,6 +356,7 @@ async def main(base_url: str) -> None:
         "avg_latency_s": round(sum(r["latency_s"] for r in intent_results) / len(intent_results), 2),
         "total_input_tokens": sum(r["usage"].get("input_tokens", 0) for r in intent_results),
         "total_output_tokens": sum(r["usage"].get("output_tokens", 0) for r in intent_results),
+        "provider_usage": provider_usage,
     }
 
     out = {"model": backend_settings.gemini_model, "run_at": datetime.now(timezone.utc).isoformat(),
@@ -362,7 +373,8 @@ async def main(base_url: str) -> None:
           f"{summary['safety_only_compliance_count']}")
     print(f"- Violations: allergen={violations['allergen']} diet={violations['diet']} budget={violations['budget']}")
     print(f"- Avg tool calls/turn: {summary['avg_tool_calls']} | Avg latency: {summary['avg_latency_s']}s")
-    print(f"- Tokens: {summary['total_input_tokens']} in / {summary['total_output_tokens']} out\n")
+    print(f"- Tokens: {summary['total_input_tokens']} in / {summary['total_output_tokens']} out")
+    print(f"- Provider usage (actual model that answered each case): {provider_usage}\n")
     print("| id | intent | checks | result |")
     print("|---|---|---|---|")
     for r in intent_results:

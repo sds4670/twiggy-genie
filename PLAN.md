@@ -59,6 +59,28 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   `GROQ_API_KEY` available this round). `evals/run.py` now aborts cleanly
   (`ProviderQuotaExhausted`) on quota exhaustion instead of recording misleading FAILs.
   **Rerun of all 48 cases against the live backend still pending the quota reset.**
+- [x] T12 Automatic Gemini->Groq provider failover (23 Dec): the manual `LLM_PROVIDER=groq`
+  switch is now automatic failover, not just a static choice. `llm.py` adds
+  `failover_candidates()` (Gemini primary, Groq secondary only if `GROQ_API_KEY` is set;
+  `LLM_PROVIDER=groq` still forces Groq-only, disabling failover, for a standalone Groq
+  eval) and `is_failover_eligible()` (true for daily-quota exhaustion or a provider outage
+  -- 5xx/connection/timeout; false for a bare rate limit, which recovers on the SAME
+  provider via the client's own `max_retries`, and false for auth/config errors, which a
+  second provider can't fix either). `graph.py`'s `agent_node` tries each candidate in
+  order for that one node call and returns which provider actually answered
+  (`last_llm_provider`) -- since this happens strictly before any tool executes for that
+  reply, a failover here can never duplicate a tool execution; tool schemas are fetched
+  once and bound identically to every candidate, so MCP auth and guardrails are completely
+  unaffected. `AllProvidersFailedError` carries every provider's own exception so
+  `chat.py` can log each one and give one honest combined message when both fail (instead
+  of only the last provider's error). The `done` SSE event and `evals/run.py`'s per-case
+  results now record the actual `llm_provider`/`llm_model` that answered, plus a
+  `provider_usage` tally in the eval summary, so a run is never silently a mix of two
+  models without that being visible. +9 backend tests (71 total pass): 5 for
+  `is_failover_eligible`/`failover_candidates`, 4 for `agent_node`'s failover loop
+  (fails over on an eligible error, raises immediately on a non-eligible one without
+  trying the second provider, raises `AllProvidersFailedError` when every candidate
+  fails, and stays Gemini-only with no Groq key configured).
 
 ## Schedule
 | Day | Goal |

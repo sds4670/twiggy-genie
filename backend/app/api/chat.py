@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..agent.graph import build_graph
 from ..agent.guard import is_strict_affirmation
-from ..agent.llm import classify_llm_error
+from ..agent.llm import AllProvidersFailedError, classify_llm_error, provider_model_name
 from ..agent.state import dump_state, load_state
 from ..core.db import SessionLocal, get_db
 from ..core.security import make_token
@@ -133,16 +133,27 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
             # recover on retry within this process) instead of the generic fallback,
             # so a human reading the chat -- or the eval harness -- isn't misled into
             # thinking this was a passing or even a transient turn.
-            kind = classify_llm_error(exc)
-            if kind == "daily_quota":
-                text = ("Genie's AI provider has hit its daily request quota and won't be back "
-                        "until the quota window resets. This isn't something retrying will fix "
-                        "right now -- please try again later.")
-            elif kind == "rate_limited":
-                text = "Genie's AI provider is briefly rate-limited. Please try again in a moment."
+            if isinstance(exc, AllProvidersFailedError):
+                # Every candidate in failover_candidates() failed this turn (e.g. Gemini's
+                # daily quota is exhausted AND Groq is also down, or no GROQ_API_KEY is
+                # configured so there was nothing to fail over to) -- one honest, combined
+                # message, with each provider's own error logged for diagnosis.
+                kind = "all_providers_failed"
+                logger.error("all LLM providers failed this turn: %s",
+                            {p: str(e) for p, e in exc.errors.items()})
+                text = ("Genie's AI providers are all unavailable right now (tried: "
+                        f"{', '.join(exc.errors)}). Please try again later.")
             else:
-                text = ("Sorry, I'm having trouble reaching the ordering assistant right now. "
-                        "Please try again in a moment.")
+                kind = classify_llm_error(exc)
+                if kind == "daily_quota":
+                    text = ("Genie's AI provider has hit its daily request quota and won't be back "
+                            "until the quota window resets. This isn't something retrying will fix "
+                            "right now -- please try again later.")
+                elif kind == "rate_limited":
+                    text = "Genie's AI provider is briefly rate-limited. Please try again in a moment."
+                else:
+                    text = ("Sorry, I'm having trouble reaching the ordering assistant right now. "
+                            "Please try again in a moment.")
             await queue.put(_sse("token", {"text": text}))
             await queue.put(_sse("error", {"message": f"Genie hit an error: {exc}", "kind": kind}))
 
@@ -152,8 +163,14 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
             db2.commit()
             cart = view_cart(db2, db2.get(User, user.id))
         await queue.put(_sse("cart", cart))
+        used_provider = last_full_state.get("last_llm_provider")
         await queue.put(_sse("done", {
             "conversation_id": convo_id, "tool_call_count": tool_call_count, "usage": usage,
+            # Which provider actually answered this turn (Gemini, or Groq on
+            # failover) -- the eval harness records this per case so a before/after
+            # comparison isn't silently mixing results from two different models.
+            "llm_provider": used_provider,
+            "llm_model": provider_model_name(used_provider) if used_provider else None,
             # Lets the UI disable "confirm & place order" unless a preview is
             # actually outstanding and not yet expired -- the real gate is
             # still server-side (orders.py place_order), this is just so the
