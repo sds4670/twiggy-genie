@@ -3,6 +3,9 @@ bind_tools()/ainvoke() interface for either provider, so graph.py's caller never
 needs its own per-provider branches. LLM_PROVIDER=groq is a manual single-provider
 override (e.g. a standalone Groq eval run); it disables failover entirely. One
 call per agent turn; no response caching needed at this scale."""
+import random
+import time
+
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -28,17 +31,73 @@ def provider_model_name(provider: str) -> str:
     return settings.groq_model if provider == "groq" else settings.gemini_model
 
 
-def failover_candidates() -> list[str]:
-    """The ordered providers one agent turn may try. LLM_PROVIDER="groq" forces
-    a single provider (manual override, no failover). The default ("gemini") is
-    Gemini-primary, and only adds Groq as a secondary if a key is configured --
-    with no Groq key there is nothing to fail over to."""
+def _base_candidates() -> list[str]:
     if settings.llm_provider == "groq":
         return ["groq"]
     candidates = ["gemini"]
     if settings.groq_api_key:
         candidates.append("groq")
     return candidates
+
+
+# ------------------------------------------------------------- cooldown state ----
+# Per-provider circuit-breaker, process-wide (one backend process; no cross-process
+# store needed at this scale). Without this, a provider that just failed with a
+# daily-quota error gets tried again on literally the NEXT chat turn -- a wasted
+# request (plus its own max_retries) and extra latency on every single turn for the
+# rest of the day. A short exponential-backoff-with-jitter cooldown instead for an
+# outage/timeout, since those can clear in seconds and a fixed long cooldown would
+# keep routing around a provider well after it recovered.
+_cooldown_until: dict[str, float] = {}       # provider -> time.monotonic() deadline
+_consecutive_failures: dict[str, int] = {}   # provider -> failures since last success
+
+_DAILY_QUOTA_COOLDOWN_S = 30 * 60   # retry a quota-exhausted provider at most every 30 min
+_OUTAGE_BASE_COOLDOWN_S = 5.0
+_OUTAGE_MAX_COOLDOWN_S = 120.0
+_JITTER_FRACTION = 0.2
+
+
+def _cooldown_duration(kind: str, consecutive_failures: int) -> float:
+    if kind == "daily_quota":
+        return _DAILY_QUOTA_COOLDOWN_S
+    base = min(_OUTAGE_BASE_COOLDOWN_S * (2 ** min(consecutive_failures, 5)), _OUTAGE_MAX_COOLDOWN_S)
+    return base * (1 + random.uniform(-_JITTER_FRACTION, _JITTER_FRACTION))
+
+
+def mark_cooldown(provider: str, exc: Exception) -> None:
+    """Called after a failover-eligible failure. Raises the provider's streak so a
+    repeated outage backs off further each time (capped), and daily-quota errors
+    get their own longer, fixed cooldown regardless of streak."""
+    kind = classify_llm_error(exc)
+    fails = _consecutive_failures.get(provider, 0) + 1
+    _consecutive_failures[provider] = fails
+    _cooldown_until[provider] = time.monotonic() + _cooldown_duration(kind, fails)
+
+
+def clear_cooldown(provider: str) -> None:
+    """Called after a successful call -- a recovered provider should be trusted
+    again immediately, not stay penalized for a past streak."""
+    _consecutive_failures.pop(provider, None)
+    _cooldown_until.pop(provider, None)
+
+
+def in_cooldown(provider: str) -> bool:
+    deadline = _cooldown_until.get(provider)
+    return deadline is not None and time.monotonic() < deadline
+
+
+def failover_candidates() -> list[str]:
+    """The ordered providers one agent turn may try, with providers currently in
+    cooldown deprioritized. LLM_PROVIDER="groq" forces a single provider (manual
+    override, no failover). The default ("gemini") is Gemini-primary, and only
+    adds Groq as a secondary if a key is configured -- with no Groq key there is
+    nothing to fail over to. Never returns an empty list: if every candidate
+    happens to be cooling down, the full ordered list is returned anyway -- a
+    cooldown is a probabilistic skip to save a doomed request, never a hard
+    circuit-breaker that could leave a turn with nothing to try at all."""
+    candidates = _base_candidates()
+    available = [p for p in candidates if not in_cooldown(p)]
+    return available or candidates
 
 
 def mcp_tool_to_schema(tool) -> dict:

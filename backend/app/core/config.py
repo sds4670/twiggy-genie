@@ -26,6 +26,7 @@ class Settings:
     groq_api_key: str = os.getenv("GROQ_API_KEY", "")
     groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
     llm_max_retries: int = int(os.getenv("LLM_MAX_RETRIES", "2"))
+    llm_request_timeout_seconds: float = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "30"))
     agent_mcp_url: str = os.getenv("AGENT_MCP_URL", "http://127.0.0.1:8000/mcp")
     agent_max_tool_calls: int = int(os.getenv("AGENT_MAX_TOOL_CALLS", "6"))
     agent_tool_timeout_seconds: float = float(os.getenv("AGENT_TOOL_TIMEOUT_SECONDS", "15"))

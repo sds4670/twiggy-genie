@@ -12,8 +12,9 @@ from langgraph.graph import END, StateGraph
 from ..core.config import settings
 from . import mcp_client
 from .guard import allow_place_order
-from .llm import (AllProvidersFailedError, build_llm, classify_llm_error, failover_candidates,
-                  is_failover_eligible, mcp_tool_to_schema, provider_model_name)
+from .llm import (AllProvidersFailedError, build_llm, classify_llm_error, clear_cooldown,
+                  failover_candidates, is_failover_eligible, mark_cooldown, mcp_tool_to_schema,
+                  provider_model_name)
 from .state import AgentState
 
 logger = logging.getLogger(__name__)
@@ -44,12 +45,16 @@ def _latest_user_text(state: AgentState) -> str:
 
 async def agent_node(state: AgentState) -> dict:
     """Tries each provider in failover_candidates() order (Gemini, then Groq if
-    eligible and configured) for THIS node call only -- before any tool has run
-    for this reply, so a failover here can never duplicate a tool execution
-    (tools only run afterwards, in tools_node, against whichever single message
-    this function returns). Tool schemas are fetched once (cached, see
-    mcp_client.py) and bound to every candidate identically, so MCP
-    authentication and the tool surface are unaffected by which provider answers."""
+    eligible, configured, and not in cooldown) for THIS node call only -- before
+    any tool has run for this reply, so a failover here can never duplicate a
+    tool execution (tools only run afterwards, in tools_node, against whichever
+    single message this function returns). Tool schemas are fetched once (cached,
+    see mcp_client.py) and bound to every candidate identically, so MCP
+    authentication and the tool surface are unaffected by which provider answers.
+    Each attempt is bounded by LLM_REQUEST_TIMEOUT_SECONDS; a timeout or any other
+    failover-eligible failure puts that provider into a short cooldown (llm.py's
+    mark_cooldown) so the NEXT turn doesn't waste another full request on a
+    provider that just failed, without permanently giving up on it either."""
     messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
     over_budget = state.get("tool_call_count", 0) >= settings.agent_max_tool_calls
     if over_budget:
@@ -69,15 +74,28 @@ async def agent_node(state: AgentState) -> dict:
         if tool_schemas is not None:
             llm = llm.bind_tools(tool_schemas)
         try:
-            reply = await llm.ainvoke(messages)
+            reply = await asyncio.wait_for(llm.ainvoke(messages), timeout=settings.llm_request_timeout_seconds)
+        except asyncio.TimeoutError:
+            # asyncio.TimeoutError's own str() is empty, which would defeat
+            # is_failover_eligible's text-hint matching ("timeout"/"timed out") --
+            # re-raise as a plain TimeoutError with an explicit message instead.
+            exc = TimeoutError(
+                f"{provider} request exceeded the {settings.llm_request_timeout_seconds}s timeout")
+            errors[provider] = exc
+            mark_cooldown(provider, exc)
+            logger.warning("%s timed out after %ss -- failing over to the next provider",
+                           provider, settings.llm_request_timeout_seconds)
+            continue
         except Exception as exc:
             errors[provider] = exc
             if not is_failover_eligible(exc):
                 logger.error("%s call failed (not failover-eligible): %s", provider, exc)
                 raise
+            mark_cooldown(provider, exc)
             logger.warning("%s call failed (%s) -- failing over to the next provider",
                            provider, classify_llm_error(exc))
             continue
+        clear_cooldown(provider)
         if errors:
             logger.warning("agent turn recovered on %s/%s after failover from %s",
                            provider, provider_model_name(provider), ", ".join(errors))
