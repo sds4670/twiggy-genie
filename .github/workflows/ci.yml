@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      # No API keys needed: conftest.py forces an in-memory SQLite engine and
+      # every test exercises real service/MCP code, never a live LLM call.
+      - run: cd backend && python -m pytest -q
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: cd frontend && npm ci
+      - run: cd frontend && npm run build
+      - run: cd frontend && npm run lint
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan working tree and full git history for committed credentials
+        run: |
+          set -e
+          PATTERN='AIza[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[0-9A-Za-z]{20,}|-----BEGIN (RSA|EC|OPENSSH|PGP) PRIVATE KEY-----'
+          FOUND=0
+          if git log -p --all | grep -EIi "$PATTERN" > /tmp/history_hits.txt; then
+            echo "Potential secret pattern found in git history:"; cat /tmp/history_hits.txt; FOUND=1
+          fi
+          if grep -REIi "$PATTERN" --exclude-dir=.git . > /tmp/tree_hits.txt; then
+            echo "Potential secret pattern found in the working tree:"; cat /tmp/tree_hits.txt; FOUND=1
+          fi
+          if [ "$FOUND" -eq 1 ]; then exit 1; fi
+          echo "No secret patterns found."
