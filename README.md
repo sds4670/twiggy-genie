@@ -512,11 +512,11 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Order simulator (background lifecycle advancement) | Done |
 | MCP server, 8 tools at `/mcp` | Done — deployed, verified live with a real MCP client |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
-| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — Groq path untested live, no key available |
+| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — Groq path verified live locally with a real key (24 Dec); not yet configured on the live Render deployment |
 | Quota-aware error classification (daily quota vs. rate limit) | Done |
 | MCP tool-schema caching | Done |
 | Frontend (chat, markdown, result cards, tool-call trace, cart, tracking, voice in+out) | Done |
-| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, see `evals/results.json` |
+| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done — best verified run: 0.974 assertion / 0.825 task completion (FINAL_REPORT.md 5a); `evals/results.json` itself reflects an earlier run pending a fresh confirmation (Gemini's daily quota is currently exhausted from this session's own repeated runs) |
 | Hinglish affirmation/negation handling | Done |
 | Live order tracking inside the chat stream | Done — real SSE push, `GET /api/orders/stream` |
 | Preference memory from past orders | Done — `GET /api/preferences`, surfaced as a suggested prompt |

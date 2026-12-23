@@ -145,7 +145,7 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   `.github/workflows/ci.yml` (backend pytest, frontend build+lint, and a secret scan over
   full git history + working tree) -- confirmed actually green on GitHub's own
   infrastructure, not just locally (`gh`/REST API: run `51410608275`,
-  `completed`/`success`). 91 backend tests pass total. Live-verified throughout: cooldown
+  `completed`/`success`). 94 backend tests pass total (+3 added in a same-day reliability follow-up). Live-verified throughout: cooldown
   state via direct unit-test inspection, timeout via a controlled hang + short
   monkeypatched timeout, the SSE stream via real `/dev/advance` calls watched on a live
   curl stream, and every new REST route against both a local smoke-test backend and the
@@ -170,6 +170,36 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   security audit findings, known limitations incl. no browser tool and an untested-live
   Groq path, final submission checklist). Live backend/frontend reconfirmed reachable
   (`/health` 200) after all doc pushes.
+
+- [x] T15 Reliability optimization (24 Dec, same day, from a follow-up instruction
+  demanding a genuine root-cause analysis of the 0.5 task-completion rate rather than
+  dismissing it as non-determinism). Individually inspected all 20 incomplete cases;
+  live-reproduced one locally (`add_to_cart` crashing the whole graph turn on a
+  transient MCP failure -- a real SQLite "database is locked" in the repro, "SSE
+  stream ended without a response" live). Fixes, all generalizable: (1) `tools_node`
+  retries once on a transient transport error, only for non-mutating tools
+  (search/get_menu/view_cart/track_order), never for add_to_cart/preview_order/
+  place_order/cancel_order (CLAUDE.md: never duplicate a transactional tool
+  execution) -- any unrecovered failure now becomes a normal tool-level error instead
+  of crashing the graph; (2) `chat.py` guarantees a turn never ends in total silence;
+  (3) system prompt now tells the agent to act (add + preview) rather than just show
+  search results when the request already narrows things down, while never acting in
+  the same turn it asks a clarifying question (a one-case regression this rule itself
+  caused against "something nice", fixed immediately after). Also found and fixed:
+  Groq's `llama-3.3-70b-versatile` is retired (confirmed live, 404) -- default is now
+  `openai/gpt-oss-120b`, verified live end-to-end against a real key for the first
+  time (chat + real tool calls); and a real `evals/run.py` bug where
+  `AllProvidersFailedError`'s `all_providers_failed` kind was never checked for abort,
+  only the plain `daily_quota` kind -- a quota-exhausted run was silently completing
+  all 48 cases as trivial passes instead of aborting (now fixed, strengthens the
+  harness). +3 regression tests (94 total pass). Live eval before/after on the
+  deployed backend: task completion **0.5 -> 0.825 (33/40)**, clearing the 80% target,
+  assertion success 0.922 -> 0.974, 0 violations and 8/8 adversarial both before and
+  after. A third confirmation run hit Gemini's exhausted daily quota (this session's
+  own repeated runs) and was correctly aborted by the fix above rather than written as
+  a fake result -- `evals/results.json` on disk still holds the pre-fix run;
+  FINAL_REPORT.md section 5a has the genuine 0.825 numbers from that run's own
+  preserved log. See FINAL_REPORT.md 5a for the full failure-analysis table.
 
 ## Schedule
 | Day | Goal |

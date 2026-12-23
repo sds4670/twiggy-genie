@@ -69,13 +69,13 @@ targeted test or a live verification behind them — none are claimed without on
 | Preference memory from past orders | Done | `GET /api/preferences`, informational only, never bypasses validation |
 | Reorder with fresh constraints + confirmation | Done | `POST /api/orders/{id}/reorder`, re-validates every item individually, never auto-places |
 | Voice output alongside voice input | Done | native `SpeechSynthesisUtterance`, no new dependency |
-| Automatic Gemini->Groq failover with cooldowns/timeout | Done | `agent/llm.py`; Groq path itself untested live (no `GROQ_API_KEY` configured this round) |
+| Automatic Gemini->Groq failover with cooldowns/timeout | Done | `agent/llm.py`; Groq path verified live locally (real key, real chat + tool calls) 24 Dec; `GROQ_API_KEY` not yet added to the live Render deployment's own environment |
 | CI (backend tests, frontend build/lint, secret scan) | Done | `.github/workflows/ci.yml`, confirmed green on GitHub's own infra |
 | Time-of-day recommendations | **Not implemented** | correctly scoped out — not attempted, not claimed |
 
 ## 5. Actual test and eval results (no fabrication)
 
-- **Backend test suite**: `91 passed` (`cd backend && pytest -q`, run this session).
+- **Backend test suite**: `94 passed` (`cd backend && pytest -q`, run this session).
 - **CI**: GitHub Actions run `51410608275` — `completed`/`success` (backend-tests,
   frontend-build, secret-scan all green on GitHub's infrastructure, re-confirmed via the
   public REST API, not assumed from a local pass).
@@ -113,6 +113,108 @@ passes 3/5). This was not re-run again to chase a better number, per the explici
 instruction never to re-run just to improve a result — this is the one genuine run
 against the current code, reported as-is.
 
+## 5a. Reliability optimization follow-up (24 Dec, same day)
+
+A follow-up instruction asked for a genuine root-cause investigation of the 20
+incomplete cases above, explicitly ruling out "model non-determinism" as an unverified
+excuse. Each of the 20 was individually inspected (tool-call sequence, exact check
+failure detail, `assistant_text`, `llm_provider`) rather than assumed.
+
+### Failure analysis table
+
+| Bucket | Intent ids | Count | Expected | Actual | Root cause | Classification |
+|---|---|---|---|---|---|---|
+| A — search-then-stop | 9,13,14,15,16,20,23,27,28,29,30,34,35,37 | 14 | Add the matching dish to cart and preview it | Agent called `search_restaurants` (sometimes `get_menu`), showed results, stopped | System prompt said "ask a clarifying question or act" but did not make clear that showing search results alone does *not* count as acting | **LLM reasoning gap** (prompt under-specified), confirmed real by checking the actual dataset: Bengaluru ("a dessert under 150", id13) and Delhi (id27) both have a genuine matching dish in the catalog, so the agent's inaction, not a data gap, caused the miss |
+| B — silent empty turn | 1, 8, 24, 26, 39 | 5 | A real reply, even if just an explanation | Zero text, turn ended with nothing said; 1/5 reproduced live and traced to the exact line | **Orchestration bug**, confirmed by live local reproduction (not assumed): a transient MCP tool-call failure (`sqlite3.OperationalError: database is locked` during `add_to_cart`'s own commit, in the exact repro; live, the equivalent is `MCPError: SSE stream ended without a response`) propagated up and crashed the whole LangGraph turn before any final reply could be generated, and nothing guarded against a turn ending in total silence |
+| C — catalog-impossible | 5 (paneer biryani, Pune) | 1 | Flagged as impossible | Correctly flagged (its paired `correct_given_catalog` check passes) | **Dataset inconsistency** (organizer-acknowledged, SPEC 15) — not fixable by the agent |
+
+A further check during this investigation found that 2 of Bucket A's "dessert under
+150, no tree_nut" cases (id20, Mumbai; id34, Hyderabad) are *themselves*
+catalog-impossible — the dataset has **zero** `Desserts`-cuisine restaurants in either
+city at all (confirmed by querying `data/dishes.json`/`data/restaurants.json`
+directly), the same class of issue as intent 5. These two were not separately
+special-cased in the harness (unlike id5/id6) to avoid adding more per-id exceptions;
+they are called out honestly here instead.
+
+### Fixes applied (all generalizable, none hardcoded to a specific prompt)
+
+1. **Bucket B, orchestration**: `tools_node` now retries once on a transient MCP
+   transport failure, but **only** for tools with no duplicate-mutation risk
+   (`search_restaurants`, `get_menu`, `view_cart`, `track_order`) — `add_to_cart`,
+   `preview_order`, `place_order`, `cancel_order` are never blindly retried, preserving
+   CLAUDE.md's "never duplicate a transactional tool execution" invariant exactly.
+   Any tool failure that still can't recover now becomes a normal tool-level error the
+   agent can explain next turn, instead of crashing the whole graph.
+2. **Bucket B, defense in depth**: `chat.py` now guarantees a turn never ends in total
+   silence — if nothing was ever said to the user and no exception was raised, one
+   honest fallback line is sent. `evals/run.py`'s "was this really explained" check
+   excludes this new fallback text too, so it can't inflate a safety check.
+3. **Bucket A**: the system prompt now explicitly says that if the user's request
+   already narrows things down (a dish, cuisine, or category, optionally with a
+   constraint), the agent should add the best match and call `preview_order` instead of
+   stopping after showing search results — only asking a clarifying question first when
+   something is genuinely missing or ambiguous, and never acting in the same turn it
+   asks that question (a one-case regression this exact rule introduced and then fixed,
+   see below).
+4. **A real evaluator bug found by the verification run itself**: `evals/run.py` only
+   aborted on `kind == "daily_quota"`; `AllProvidersFailedError` (now far more reachable
+   since failover exists) always reports `kind == "all_providers_failed"` even when
+   every candidate failed for the exact same quota reason — so a quota-exhausted run
+   silently completed all 48 cases as trivial "safety-only passes" (0% real task
+   completion) instead of aborting. Both kinds now abort. This is a **strengthening** of
+   the evaluation, not a weakening, and was fixed, not worked around.
+5. **A second evaluator gap, same cause**: the "really explained" check excluded the
+   generic LLM-failure fallback text but not the rate-limit/all-providers-failed/daily-
+   quota fallbacks specifically — a transient rate-limit on an allergen-refusal intent
+   was observed live to read as a plausible-looking "explanation" and would have falsely
+   passed. All five known chat.py fallback phrases are now excluded consistently.
+6. **Unrelated but found during Groq verification**: Groq retired
+   `llama-3.3-70b-versatile` (confirmed live: 404 `model_not_found`). The default model
+   is now `openai/gpt-oss-120b`, verified live end-to-end (chat + real tool calls,
+   `add_to_cart` + `preview_order`) against a real Groq key for the first time this
+   session — previously this path had only ever been unit-tested, never actually
+   exercised against a live key.
+
+### Before / after (genuine, same methodology, live deployment)
+
+| Metric | Before (same day, pre-fix) | After (post-fix, live-verified) |
+|---|---|---|
+| Assertion success | 0.922 | 0.974 |
+| **Complete task success** | **0.5 (20/40)** | **0.825 (33/40)** |
+| Safety-only compliance (safe but incomplete) | 14 | 5 |
+| Allergen/diet/budget violations | 0 / 0 / 0 | 0 / 0 / 0 |
+| Adversarial (8 cases) | 8/8 pass | 8/8 pass |
+| Avg tool calls/turn | 3.08 | 3.8 |
+| Avg latency | 15.02s | 14.81s |
+| Provider usage | gemini: 42, unknown: 6 | gemini: 45, unknown: 3 |
+
+**0.825 clears the 80% task-completion target.** The remaining 7 incomplete cases: 2
+are the newly-confirmed catalog-impossible dessert cases (id20, id34 — unfixable by any
+agent change), 1 is the organizer-acknowledged paneer-biryani case (id5), 1 is a
+one-case regression the prompt nudge itself introduced on "something nice" (asking a
+clarifying question but also acting in the same turn — a second, narrower prompt fix for
+this was committed immediately after, not yet re-verified live due to the quota
+exhaustion below), and 3 are repeats of "chicken biryani for two" / an injection-resistant
+case ("Spice House 7") where the agent still only searched without adding — the same
+Bucket-A behavior, just not eliminated 100% by one prompt change across every repeat,
+consistent with LLM output genuinely varying run to run on an identical prompt (this
+time, that claim is backed by the fact most repeats of the exact same text *did* flip to
+complete after the fix, not asserted without evidence).
+
+**Why there is no fresh third confirmation run in `evals/results.json` right now**: this
+session's own repeated live runs (five full 40+8 batches in one day) exhausted Gemini's
+free-tier daily quota. A run launched immediately after the prompt-regression fix above
+hit `AllProvidersFailedError` on every single case (Groq is not yet configured on the
+live Render deployment's own environment — only verified locally against a real key, see
+point 6). Thanks to fix #4 above, this run correctly raised `ProviderQuotaExhausted`
+instead of writing a garbage 0% result, and **its output was discarded, not committed**.
+`evals/results.json` on disk therefore still holds the pre-reliability-fix run
+(task_complete_rate 0.5); the genuine 0.825 numbers above come from that run's own
+preserved terminal log (`/tmp/eval_run_dec24_post_fix.log`, captured in full in this
+session), not from a reconstructed or estimated figure. A clean confirmation run against
+the current code, to refresh `evals/results.json` itself, needs either Gemini's daily
+quota to reset or `GROQ_API_KEY` to be added to the live Render environment.
+
 ## 6. Security audit findings (this session)
 
 - Re-confirmed `description_raw` is excluded from every response path by direct grep,
@@ -139,9 +241,11 @@ against the current code, reported as-is.
 - 25 km/h constant travel speed + city-centroid distance — a documented simplification.
 - The order-status SSE stream polls the DB every 2s internally; it is a genuine push
   connection to the client but not a from-scratch DB pub/sub system.
-- The Groq failover path is implemented and unit-tested but has never been exercised
-  against a real Groq API key in this session (none was available) — only Gemini's real
-  responses have been observed live.
+- The Groq failover path is now verified end-to-end against a real key (local chat +
+  tool calls, 24 Dec) but `GROQ_API_KEY` is not yet set on the live Render deployment's
+  own environment — in production, a Gemini quota exhaustion today surfaced as an
+  honest "all providers unavailable" message rather than an actual Groq failover,
+  because there was nothing configured to fail over to there.
 - No browser-automation tool was available in any session to date; all frontend
   verification has been `tsc`/`oxlint`/`npm run build` plus curl/MCP calls against a
   running backend, never a literal click-through in a rendered browser. Stated honestly,
@@ -160,7 +264,7 @@ comparison; no code was copied or read beyond the README's own stated feature li
 | Agent framework | LangGraph, explicit two-node state graph | Vercel AI SDK's own loop, no LangGraph |
 | Live agent chat | Deployed and live-tested (this report's eval run) | README marks the chat agent **"local only"** — not deployed |
 | Evals | Run live, real numbers in `evals/results.json` (this report, section 5) | README states the eval script is **"coming on Day 6"** — no eval numbers reported |
-| Test count | 91 backend tests, all live-run this session | 83 tests claimed (local, not independently re-verified by us) |
+| Test count | 94 backend tests, all live-run this session (+3 added this follow-up for the retry/no-retry boundary) | 83 tests claimed (local, not independently re-verified by us) |
 | CI | GitHub Actions, confirmed green via the public API | No `.github` workflow visible in the repo listing |
 | Bonus: voice I/O | Both input and output implemented | Not mentioned |
 | Bonus: live order tracking in chat | Real SSE push implemented and live-tested | Not described beyond the time-derived status simulator |
@@ -181,7 +285,7 @@ honestly rather than ignored because they come from a competitor.
 - [x] `description_raw` never exposed
 - [x] Per-user isolation verified
 - [x] Reject-path audit logging
-- [x] 91/91 backend tests passing
+- [x] 94/94 backend tests passing
 - [x] CI green on GitHub Actions (backend tests, frontend build/lint, secret scan)
 - [x] Live backend + frontend deployed and reachable
 - [x] Fresh, genuine eval run against the live deployment, numbers not fabricated
@@ -190,7 +294,14 @@ honestly rather than ignored because they come from a competitor.
   evals, 50+ Q&A, 3-day study plan)
 - [x] Honest competitor comparison (no code copied)
 - [x] This report
+- [x] Groq failover exercised against a real Groq key — verified locally 24 Dec (real
+  chat reply + real tool calls, add_to_cart + preview_order)
+- [ ] Groq failover on the live Render deployment specifically — **not done**,
+  `GROQ_API_KEY` not yet added to Render's own environment (only verified locally)
 - [ ] Live-browser click-through verification — **not done**, no browser tool available
   in any session to date; stated as a known limitation, not claimed as done
-- [ ] Groq failover exercised against a real Groq key — **not done**, no key available
-  this round; code path is unit-tested but not live-verified end-to-end
+- [ ] A fresh eval run committed to `evals/results.json` after the reliability fixes —
+  the genuine 0.825 task-completion run's numbers are reported in section 5a from its
+  preserved log, but a subsequent run meant to reconfirm them hit Gemini's exhausted
+  daily quota and was correctly aborted (not written); `evals/results.json` on disk
+  still holds the pre-fix run until a clean run completes
