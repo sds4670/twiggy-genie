@@ -4,7 +4,7 @@ import pytest
 
 from app.agent import llm as llm_mod
 from app.agent.llm import (classify_llm_error, clear_cooldown, failover_candidates, in_cooldown,
-                           is_failover_eligible, mark_cooldown)
+                           is_failover_eligible, mark_cooldown, provider_status)
 
 
 class _FakeAPIError(Exception):
@@ -210,3 +210,19 @@ def test_daily_quota_cooldown_is_much_longer_than_an_outage_cooldown():
     mark_cooldown("gemini", _FakeAPIError(503, "overloaded"))
     outage_deadline = llm_mod._cooldown_until["gemini"]
     assert quota_deadline > outage_deadline
+
+
+def test_provider_status_reports_configured_and_cooldown_without_credentials(monkeypatch):
+    monkeypatch.setattr(llm_mod, "settings",
+                        replace(llm_mod.settings, google_api_key="secret-gemini-key", groq_api_key=""))
+    clear_cooldown("gemini")
+    mark_cooldown("gemini", _FakeAPIError(503, "overloaded"))
+    status = provider_status()
+    assert status["gemini"]["configured"] is True
+    assert status["gemini"]["in_cooldown"] is True
+    assert status["gemini"]["consecutive_failures"] == 1
+    assert status["groq"]["configured"] is False
+    assert status["groq"]["in_cooldown"] is False
+    dumped = str(status)
+    assert "secret-gemini-key" not in dumped
+    clear_cooldown("gemini")

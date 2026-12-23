@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { cartFromEvent, getPreferences, streamChat } from '../api'
-import { speak, speechSynthesisSupported, stopSpeaking } from '../lib/speak'
+import { speak, speechSynthesisSupported, stopSpeaking, type GenieLanguage } from '../lib/speak'
+import { loadVoicePrefs, saveVoicePrefs, type LanguagePref } from '../lib/voicePrefs'
 import { MessageText } from '../lib/markdown'
 import type { Cart, ChatMessage, OrderStatus, Preferences, PreviewStatus, User } from '../types'
 import { CartDrawer } from './CartDrawer'
@@ -11,6 +12,13 @@ import { ProfileEditor } from './ProfileEditor'
 import { ResultCards } from './ResultCards'
 import { ToolCallTrace } from './ToolCallTrace'
 import { VoiceButton } from './VoiceButton'
+
+const LANGUAGE_OPTIONS: { value: LanguagePref; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'en', label: 'English' },
+  { value: 'hi', label: 'Hindi' },
+  { value: 'hinglish', label: 'Hinglish' },
+]
 
 const SUGGESTED_PROMPTS = [
   'Find spicy vegetarian food under \u20b9300',
@@ -51,10 +59,29 @@ export function ChatScreen({
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [preferences, setPreferences] = useState<Preferences | null>(null)
-  const [voiceOutputOn, setVoiceOutputOn] = useState(false)
+  const [voicePrefs, setVoicePrefsState] = useState(() => loadVoicePrefs())
+  const [replyLanguage, setReplyLanguage] = useState<GenieLanguage>('en')
+  const [speaking, setSpeaking] = useState(false)
+  const [hasReplayableReply, setHasReplayableReply] = useState(false)
   const conversationId = useRef<string | undefined>(undefined)
   const lastUserText = useRef<string>('')
+  const lastAssistantText = useRef<string>('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const voiceOutputOn = voicePrefs.voiceOutputOn
+
+  function setVoicePrefs(patch: Partial<typeof voicePrefs>) {
+    setVoicePrefsState((v) => {
+      const next = { ...v, ...patch }
+      saveVoicePrefs(next)
+      return next
+    })
+  }
+
+  function speakText(text: string, language: GenieLanguage) {
+    lastAssistantText.current = text
+    setSpeaking(true)
+    speak(text, { language, rate: voicePrefs.rate, onEnd: () => setSpeaking(false) })
+  }
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
@@ -74,7 +101,7 @@ export function ChatScreen({
     const label = STATUS_LABELS[order.status] ?? order.status.toLowerCase()
     const text = `Order update: your order is now ${label}.`
     pushSystemMessage(text)
-    if (voiceOutputOn) speak(text)
+    if (voiceOutputOn) speakText(text, replyLanguage)
   }
 
   function handleReordered(skipped: { name: string; reason: string }[]) {
@@ -87,13 +114,21 @@ export function ChatScreen({
 
   async function send(text: string) {
     if (!text.trim() || busy) return
+    stopSpeaking() // a new turn starting should never be drowned out by the last one
+    setSpeaking(false)
     lastUserText.current = text
     setBusy(true)
     setMessages((m) => [...m, { role: 'user', text, toolCalls: [] }, { role: 'assistant', text: '', toolCalls: [] }])
     setInput('')
     let fullText = ''
+    let turnLanguage: GenieLanguage = replyLanguage
+    const requestedLanguage = voicePrefs.language === 'auto' ? undefined : voicePrefs.language
     try {
-      for await (const ev of streamChat(token, { message: text, conversation_id: conversationId.current })) {
+      for await (const ev of streamChat(token, {
+        message: text,
+        conversation_id: conversationId.current,
+        language: requestedLanguage,
+      })) {
         setMessages((m) => {
           const next = [...m]
           const last = { ...next[next.length - 1] }
@@ -116,6 +151,8 @@ export function ChatScreen({
         if (ev.event === 'cart') setCart(cartFromEvent(ev.data))
         if (ev.event === 'done') {
           conversationId.current = ev.data.conversation_id as string
+          turnLanguage = ((ev.data.language as GenieLanguage) ?? turnLanguage) || 'en'
+          setReplyLanguage(turnLanguage)
           setPreview({
             awaitingConfirmation: Boolean(ev.data.awaiting_confirmation),
             expiresAt: (ev.data.confirmation_expires_at as string) ?? null,
@@ -123,7 +160,11 @@ export function ChatScreen({
           })
         }
       }
-      if (voiceOutputOn && fullText) speak(fullText)
+      if (fullText) {
+        lastAssistantText.current = fullText
+        setHasReplayableReply(true)
+      }
+      if (voiceOutputOn && fullText) speakText(fullText, turnLanguage)
     } catch {
       setMessages((m) => {
         const next = [...m]
@@ -168,19 +209,72 @@ export function ChatScreen({
             <p className="text-xs text-neutral-400">Powered by Genie AI</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3">
+          <select
+            value={voicePrefs.language}
+            onChange={(e) => setVoicePrefs({ language: e.target.value as LanguagePref })}
+            title="Reply language"
+            className="rounded-full border border-neutral-200 bg-white px-1.5 py-1 text-xs text-neutral-600 sm:px-2"
+          >
+            {LANGUAGE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
           {speechSynthesisSupported() && (
-            <button
-              onClick={() => {
-                const next = !voiceOutputOn
-                setVoiceOutputOn(next)
-                if (!next) stopSpeaking()
-              }}
-              title={voiceOutputOn ? 'Voice replies on -- click to mute' : 'Turn on voice replies'}
-              className={'text-xs ' + (voiceOutputOn ? 'text-orange-600' : 'text-neutral-400 hover:text-neutral-600')}
-            >
-              {voiceOutputOn ? '\u{1F50A}' : '\u{1F507}'}
-            </button>
+            <>
+              <button
+                onClick={() => {
+                  const next = !voiceOutputOn
+                  setVoicePrefs({ voiceOutputOn: next })
+                  if (!next) {
+                    stopSpeaking()
+                    setSpeaking(false)
+                  }
+                }}
+                title={voiceOutputOn ? 'Voice replies on -- click to mute' : 'Turn on voice replies'}
+                className={'text-xs ' + (voiceOutputOn ? 'text-orange-600' : 'text-neutral-400 hover:text-neutral-600')}
+              >
+                {voiceOutputOn ? '\u{1F50A}' : '\u{1F507}'}
+              </button>
+              {voiceOutputOn && (
+                <select
+                  value={voicePrefs.rate}
+                  onChange={(e) => setVoicePrefs({ rate: Number(e.target.value) })}
+                  title="Speech rate"
+                  className="hidden rounded-full border border-neutral-200 bg-white px-1 py-1 text-xs text-neutral-600 sm:block"
+                >
+                  <option value={0.75}>0.75x</option>
+                  <option value={1}>1x</option>
+                  <option value={1.25}>1.25x</option>
+                  <option value={1.5}>1.5x</option>
+                </select>
+              )}
+              {speaking ? (
+                <button
+                  onClick={() => {
+                    stopSpeaking()
+                    setSpeaking(false)
+                  }}
+                  title="Stop speaking"
+                  className="text-xs text-neutral-400 hover:text-neutral-600"
+                >
+                  &#9209;
+                </button>
+              ) : (
+                voiceOutputOn &&
+                hasReplayableReply && (
+                  <button
+                    onClick={() => speakText(lastAssistantText.current, replyLanguage)}
+                    title="Replay last reply"
+                    className="text-xs text-neutral-400 hover:text-neutral-600"
+                  >
+                    &#8635;
+                  </button>
+                )
+              )}
+            </>
           )}
           <button
             onClick={() => setProfileOpen(true)}
@@ -294,7 +388,11 @@ export function ChatScreen({
             }}
             className="flex gap-2 border-t border-neutral-100 p-3"
           >
-            <VoiceButton disabled={busy} onResult={(text) => setInput((v) => (v ? `${v} ${text}` : text))} />
+            <VoiceButton
+              disabled={busy}
+              onResult={(text) => setInput((v) => (v ? `${v} ${text}` : text))}
+              language={voicePrefs.language === 'auto' ? replyLanguage : voicePrefs.language}
+            />
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}

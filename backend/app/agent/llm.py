@@ -86,6 +86,21 @@ def in_cooldown(provider: str) -> bool:
     return deadline is not None and time.monotonic() < deadline
 
 
+def provider_status() -> dict:
+    """Safe-to-expose reliability snapshot: which providers are configured, in
+    cooldown, and their recent failure streak -- never a credential or key value,
+    never the raw provider error text (which can echo back request content)."""
+    out = {}
+    for provider in ("gemini", "groq"):
+        configured = bool(settings.google_api_key) if provider == "gemini" else bool(settings.groq_api_key)
+        out[provider] = {
+            "configured": configured,
+            "in_cooldown": in_cooldown(provider) if configured else False,
+            "consecutive_failures": _consecutive_failures.get(provider, 0),
+        }
+    return out
+
+
 def failover_candidates() -> list[str]:
     """The ordered providers one agent turn may try, with providers currently in
     cooldown deprioritized. LLM_PROVIDER="groq" forces a single provider (manual

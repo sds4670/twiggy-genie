@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from ..agent.graph import build_graph
 from ..agent.guard import is_strict_affirmation
-from ..agent.llm import AllProvidersFailedError, classify_llm_error, provider_model_name
+from ..agent.language import resolve_language
+from ..agent.llm import AllProvidersFailedError, classify_llm_error, provider_model_name, provider_status
 from ..agent.state import dump_state, load_state
 from ..core.db import SessionLocal, get_db
 from ..core.security import make_token
@@ -28,6 +29,10 @@ logger = logging.getLogger(__name__)
 class ChatIn(BaseModel):
     message: str
     conversation_id: str | None = None
+    # Explicit language picker from the frontend (voice/UI language selector),
+    # one of "en"/"hi"/"hinglish". None lets resolve_language() auto-detect
+    # from the message, or keep the conversation's previously resolved language.
+    language: str | None = None
 
 
 def _sse(event: str, data: dict) -> str:
@@ -54,6 +59,14 @@ def _merge_state(full: dict, out: dict) -> None:
         full[k] = full.get("messages", []) + v if k == "messages" else v
 
 
+@router.get("/chat/provider_status")
+async def chat_provider_status(_user: User = Depends(current_user)):
+    """Authenticated-only reliability visibility for the UI/ops: which LLM
+    providers are configured and whether they're currently in cooldown. Never
+    returns a credential or raw provider error text."""
+    return provider_status()
+
+
 @router.post("/chat")
 async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     convo = db.get(Conversation, body.conversation_id) if body.conversation_id else None
@@ -72,6 +85,7 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
     # confirmation and the high-value ack before the user ever saw the total.
     if state["high_value_ack_needed"] and not state["high_value_acked"] and is_strict_affirmation(body.message):
         state["high_value_acked"] = True
+    state["language"] = resolve_language(body.message, requested=body.language, previous=state.get("language"))
     state["messages"].append(HumanMessage(content=body.message))
     graph = build_graph()
 
@@ -186,6 +200,9 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
             # comparison isn't silently mixing results from two different models.
             "llm_provider": used_provider,
             "llm_model": provider_model_name(used_provider) if used_provider else None,
+            # The language this turn was resolved to ("en"/"hi"/"hinglish") -- lets the
+            # UI pick a matching speech-synthesis voice/locale for voice replies.
+            "language": last_full_state.get("language") or "en",
             # Lets the UI disable "confirm & place order" unless a preview is
             # actually outstanding and not yet expired -- the real gate is
             # still server-side (orders.py place_order), this is just so the

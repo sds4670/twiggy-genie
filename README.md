@@ -315,6 +315,52 @@ and updates the per-turn confirmation state. If the tool-call budget
 (`AGENT_MAX_TOOL_CALLS`, default 6) is spent, `agent_node` unbinds the tools and
 forces one final plain-text turn — the agent never just stops silently.
 
+### 8a. Language handling (English / Hindi / Hinglish)
+
+`agent/language.py` is pure, deterministic code (never the prompt) that decides
+which language Genie replies in, then pins it with its own `SystemMessage` each
+turn:
+
+- **Detection is grammar-based, not vocabulary-based.** It looks for Devanagari
+  script, an explicit "switch to X" phrase, or a closed set of Hindi/Hinglish
+  function words (`hai`, `chahiye`, `nahi`, `kitna`, ...). Dish names, city
+  names and restaurant names are never checked — ordering "Paneer Tikka from
+  Hyderabad Biryani House" stays English, it isn't an accidental Hindi trigger.
+- **Default is English.** A message with no language markers at all (a bare
+  dish name, "ok") is ambiguous: the resolver keeps whatever language the
+  conversation was already in, or falls back to English if there's no history.
+- **Explicit switching and persistence**: `resolve_language()` takes an
+  optional frontend-picked language (`ChatIn.language`, "en"/"hi"/"hinglish")
+  that wins outright, then an in-text switch request, then detection, then the
+  previous turn's language. The resolved value is stored on `AgentState` and
+  persisted in `conversations.state_json`, so it survives a page reload.
+- Hinglish understanding (not just reply) stays unconditional in `SYSTEM_PROMPT`
+  — Genie must parse a Hinglish request correctly even while replying in
+  English, because `requested`/switch detection can change the *reply* language
+  independently of what language the *user* just wrote in.
+
+### 8b. Voice ordering
+
+Browser-native only (`SpeechRecognition`/`SpeechSynthesis`, no new dependency).
+`VoiceButton.tsx` fills the chat input (never auto-sends — the user still edits
+and confirms), using the recognition locale (`en-IN`/`hi-IN`) that matches the
+active reply language, and surfaces mic-permission-denied and
+browser-unsupported states inline instead of silently doing nothing.
+`lib/speak.ts` speaks replies back with a matching synthesis voice/locale and an
+adjustable rate; a new turn always cancels any speech still playing from the
+previous one. The language picker, voice-on/off toggle and speech rate are
+persisted in `localStorage` (`lib/voicePrefs.ts`). Voice never bypasses
+`preview_order`/confirmation — it only ever changes what text ends up in the
+input box or how a reply is read aloud, same guardrails as typed text.
+
+### 8c. Provider reliability visibility
+
+`GET /api/chat/provider_status` (authenticated) reports, per provider, whether
+it's configured, currently in cooldown, and its consecutive-failure streak —
+never a credential or the raw provider error text. Backs ops/UI visibility into
+the Gemini/Groq failover state described in section 9's confirmation flow and
+`agent/llm.py`'s cooldown machinery.
+
 ---
 
 ## 9. Order confirmation — human-in-the-loop in detail

@@ -146,7 +146,7 @@ flowchart TD
   B -->|success| C["clear_cooldown(provider); return"]
   B -->|TimeoutError| D["mark_cooldown(provider, TimeoutError); continue"]
   B -->|other exception| E{"is_failover_eligible(exc)?"}
-  E -->|no| F["raise immediately — no failover for auth/config errors"]
+  E -->|no| F["raise immediately — only for a generic/malformed request error"]
   E -->|yes| G["mark_cooldown(provider, exc); continue"]
   D --> H{"more candidates?"}
   G --> H
@@ -162,10 +162,39 @@ flowchart TD
   provider; it never hard-excludes it, because a false-positive full lockout (both
   providers "cooling down" at once, e.g. after a shared network blip) would be worse than
   one wasted retry attempt.
-- **Not eligible for failover**: a bare rate limit (recovers on the same provider within
-  seconds via the client's own retries — jumping providers would abandon one about to
-  recover for no gain) and an auth/config error (a second provider can't fix a bad key;
-  surfacing it immediately avoids masking a real misconfiguration).
+- **Eligible for failover**: a rate limit after the client's own bounded `max_retries`
+  is exhausted (there's nothing left to gain waiting on the same provider), a 5xx/timeout
+  outage, and — revised 24 Dec 2026 after a live production outage — an auth/config error
+  (`classify_llm_error`'s `"auth_error"`: 401/403, or "API key not valid" style messages
+  at any status code). The live incident was Gemini's own key going bad; Groq uses a
+  wholly independent credential, so failing over was the correct recovery, not a masked
+  misconfiguration — the original "never failover on auth errors" design was too
+  conservative for two *independently credentialed* providers.
+- **Not eligible for failover**: only a generic/malformed-request error (e.g. a bad
+  `temperature` value) — that would fail identically on any provider, so trying a second
+  one gains nothing. `provider_status()` (exposed at `GET /api/chat/provider_status`)
+  reports each provider's configured/cooldown state for ops visibility, never a
+  credential or the raw provider error text.
+
+## 5a. Language resolution and voice (24 Dec 2026 refinement)
+
+`agent/language.py::resolve_language(text, requested, previous)` is the single
+deterministic decision point (priority order): an explicit frontend language
+pick (`ChatIn.language`) > an in-text "switch to X" phrase > the current
+message's detected language (Devanagari script, or Hindi/Hinglish function
+words — never dish/city/restaurant nouns) > the previous turn's language >
+`"en"`. The result is stored on `AgentState.language` (persisted in
+`conversations.state_json`) and turned into one extra `SystemMessage` in
+`agent_node`, so the LLM is told the target language explicitly rather than
+guessing from context — this is what stopped Genie occasionally answering in
+Hindi/Hinglish for an all-English conversation just because the dish/restaurant
+names were Indian.
+
+Voice (`VoiceButton.tsx`, `lib/speak.ts`, `lib/voicePrefs.ts`) is a thin client
+layer on top of this: recognition locale and synthesis locale both follow the
+resolved language, preferences persist in `localStorage`, and voice can never
+reach `place_order` on its own — recognized speech only ever lands in the text
+input box, subject to the exact same preview/confirmation gate as typed text.
 
 ## 6. MCP protocol: all 8 tools
 

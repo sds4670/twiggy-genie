@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..core.errors import ServiceError
 from ..models import Dish, Restaurant, User
 from . import constraints as C
+from .time_of_day import current_ist_meal_slot, meal_slot_boost
 
 
 def user_location(db: Session, user: User) -> tuple[float, float]:
@@ -68,10 +69,15 @@ def search_restaurants(db: Session, user: User, *, query: str | None = None,
         if ok:
             by_rest.append((r, ok))
 
+    meal_slot = current_ist_meal_slot()
+
     def score(d: Dish, r: Restaurant) -> float:  # soft preferences, applied after hard filters
         s = d.rating + r.rating * 0.5
         if spice_level:
             s -= abs(d.spice_level - spice_level) * 0.7
+        # Small, additive-only time-of-day nudge (never a filter -- CLAUDE.md #4-style
+        # invariant for this signal: it can rank but never override a hard constraint).
+        s += meal_slot_boost(meal_slot, r.cuisine, d.name) * 0.3
         return s
 
     ranked = []

@@ -131,7 +131,7 @@ export interface ChatEvent {
 /** Parses the backend's `event: X\ndata: {...}\n\n` SSE stream from a POST response. */
 export async function* streamChat(
   token: string,
-  body: { message: string; conversation_id?: string },
+  body: { message: string; conversation_id?: string; language?: string },
 ): AsyncGenerator<ChatEvent> {
   const res = await fetch(`${BASE}/api/chat`, {
     method: 'POST',

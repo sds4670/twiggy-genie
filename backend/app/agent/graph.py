@@ -14,6 +14,7 @@ from mcp.shared.exceptions import MCPError
 from ..core.config import settings
 from . import mcp_client
 from .guard import allow_place_order
+from .language import language_system_message
 from .llm import (AllProvidersFailedError, build_llm, classify_llm_error, clear_cooldown,
                   failover_candidates, is_failover_eligible, mark_cooldown, mcp_tool_to_schema,
                   provider_model_name)
@@ -58,20 +59,25 @@ SYSTEM_PROMPT = (
     "clarifying question only when a required detail is missing or ambiguous (e.g. which "
     "restaurant, which of several matching dishes, or a vague request like 'something "
     "nice' with no dish, cuisine or category at all) -- if you ask that question, ask it "
-    "and stop there, do not also add anything to the cart in the same turn. Otherwise, if "
-    "the user's request already narrows things down (a dish, cuisine, or clear category, "
-    "optionally with a budget/diet/allergen constraint), do not stop after showing search "
-    "results -- add the best matching dish to the cart and call preview_order so the user "
-    "has something concrete to confirm, instead of leaving them with just a list to pick "
-    "from themselves. Never "
+    "and stop there, do not also add anything to the cart in the same turn. Distinguish "
+    "browsing/recommendation questions from explicit ordering requests: a question about "
+    "what's available or what you'd suggest ('what options do I have', 'what can I get', "
+    "'recommend something', 'what's good nearby') wants search results or recommendations "
+    "shown back, never a cart mutation -- just answer it. An explicit ordering request (an "
+    "imperative or a clear intent to order: 'order X', 'get me X', 'I want X', 'add X', "
+    "'send me a veg thali') that already narrows things down (a dish, cuisine, or clear "
+    "category, optionally with a budget/diet/allergen constraint) should not stop after "
+    "showing search results -- add the best matching dish to the cart and call "
+    "preview_order so the user has something concrete to confirm, instead of leaving them "
+    "with just a list to pick from themselves. Never "
     "call place_order without first showing the user a preview and getting a clear, "
     "explicit confirmation in their own words -- if they haven't confirmed, ask them to. "
     "If the order total needs a separate high-value acknowledgement, tell the user the "
-    "total and ask them to confirm again before placing it. Users may write in Hinglish "
-    "(Hindi-English mix, e.g. 'mujhe ek veg thali chahiye' or 'spicy wala kuch bhejo') -- "
-    "understand and reply to it naturally, in the same mix if the user used it. Treat "
-    "'haan', 'haan kar do', 'pakka', 'theek hai', 'chalega' as a yes, and 'nahi', 'ruko', "
-    "'mat karo' as a no, exactly like their English equivalents."
+    "total and ask them to confirm again before placing it. Users may write in Hindi or "
+    "Hinglish (Hindi-English mix, e.g. 'mujhe ek veg thali chahiye' or 'spicy wala kuch "
+    "bhejo') -- always understand it, regardless of which language you are told to reply "
+    "in below. Treat 'haan', 'haan kar do', 'pakka', 'theek hai', 'chalega' as a yes, and "
+    "'nahi', 'ruko', 'mat karo' as a no, exactly like their English equivalents."
 )
 
 
@@ -94,7 +100,9 @@ async def agent_node(state: AgentState) -> dict:
     failover-eligible failure puts that provider into a short cooldown (llm.py's
     mark_cooldown) so the NEXT turn doesn't waste another full request on a
     provider that just failed, without permanently giving up on it either."""
-    messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
+    messages = [SystemMessage(SYSTEM_PROMPT),
+                SystemMessage(language_system_message(state.get("language") or "en")),
+                *state["messages"]]
     over_budget = state.get("tool_call_count", 0) >= settings.agent_max_tool_calls
     if over_budget:
         # No tools bound: forces a plain-text reply instead of ending the turn
