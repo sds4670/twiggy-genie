@@ -52,6 +52,16 @@ def search_restaurants(query: str | None = None, cuisine: str | None = None, max
                        max_eta_min: int | None = None, min_rating: float | None = None,
                        spice: int | None = None, diet: str | None = None,
                        exclude_allergens: list[str] | None = None, limit: int = 5) -> ToolResult:
+    """Search open restaurants and their dishes.
+
+    `cuisine` is a restaurant's food category only, e.g. "South Indian",
+    "North Indian", "Chinese", "Biryani", "Street Food", "Desserts",
+    "Seafood", "Healthy" -- never a dietary restriction. Vegetarian, vegan,
+    Jain, egg or non-veg is a diet, not a cuisine: pass it in `diet`
+    ("veg", "nonveg", "egg" or "jain"), never in `cuisine`. Putting
+    "vegetarian" into `cuisine` will match no restaurant and return an
+    empty result, since no restaurant's cuisine field contains that word.
+    """
     with SessionLocal() as db:
         try:
             user = _user(db)
