@@ -127,6 +127,30 @@ export function reorderOrder(token: string, orderId: string): Promise<ReorderRes
   return request(`/api/orders/${orderId}/reorder`, token, { method: 'POST' })
 }
 
+export interface PreviewResult {
+  confirmation_id: string
+  expires_at: string
+  total: number
+  eta_min: number | null
+  requires_high_value_ack: boolean
+}
+
+export function previewOrder(token: string): Promise<PreviewResult> {
+  return request('/api/orders/preview', token, { method: 'POST' })
+}
+
+export function confirmOrder(
+  token: string,
+  confirmationId: string,
+  acknowledgeHighValue = false,
+): Promise<Order> {
+  const q = new URLSearchParams({
+    confirmation_id: confirmationId,
+    acknowledge_high_value: String(acknowledgeHighValue),
+  })
+  return request(`/api/orders/confirm?${q.toString()}`, token, { method: 'POST' })
+}
+
 interface SSEEvent {
   event: string
   data: Record<string, unknown>

@@ -97,6 +97,41 @@ def test_rest_restaurants_search_and_menu_endpoints(client):
     assert r3.status_code == 404
 
 
+def test_rest_orders_preview_and_confirm_endpoints(client):
+    # Phase 2 of the Dec 2026 audit: a validated checkout button should be able
+    # to confirm a real order over REST, same services/orders.py the agent's
+    # preview_order/place_order MCP tools call -- no LLM turn needed.
+    token = client.post(
+        "/api/eval/token", json={"diet": "veg", "city": "Bengaluru"},
+    ).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r0 = client.post("/api/orders/preview", headers=headers)
+    assert r0.status_code == 409  # empty cart
+
+    restaurants = client.get("/api/restaurants/search", params={"limit": 1}, headers=headers).json()["restaurants"]
+    dish_id = restaurants[0]["dishes"][0]["dish_id"]
+    client.post("/api/cart/item", json={"dish_id": dish_id, "quantity": 1}, headers=headers)
+
+    r1 = client.post("/api/orders/preview", headers=headers)
+    assert r1.status_code == 200
+    conf = r1.json()
+    assert conf["confirmation_id"]
+
+    r2 = client.post(
+        "/api/orders/confirm",
+        params={"confirmation_id": conf["confirmation_id"], "acknowledge_high_value": conf["requires_high_value_ack"]},
+        headers=headers,
+    )
+    assert r2.status_code == 200
+    assert r2.json()["status"] == "PLACED"
+
+    r3 = client.post(
+        "/api/orders/confirm", params={"confirmation_id": conf["confirmation_id"]}, headers=headers,
+    )
+    assert r3.status_code == 409  # already used
+
+
 def test_eta_math():
     assert C.eta_minutes([10, 25, 15], 8) == 33
     assert C.haversine_km(12.97, 77.59, 12.97, 77.59) == 0

@@ -10,10 +10,39 @@ from sqlalchemy.orm import Session
 from ..core.db import SessionLocal, get_db
 from ..core.errors import ServiceError
 from ..models import User
-from ..services.orders import cancel_order, list_orders, preferences, reorder, track_order
+from ..services.orders import (
+    cancel_order,
+    list_orders,
+    place_order,
+    preferences,
+    preview_order,
+    reorder,
+    track_order,
+)
 from .deps import current_user
 
 router = APIRouter()
+
+
+@router.post("/orders/preview")
+def preview(u: User = Depends(current_user), db: Session = Depends(get_db)):
+    try:
+        return preview_order(db, u)
+    except ServiceError as e:
+        raise HTTPException(409, e.message)
+
+
+@router.post("/orders/confirm")
+def confirm(
+    confirmation_id: str,
+    acknowledge_high_value: bool = False,
+    u: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return place_order(db, u, confirmation_id, acknowledge_high_value=acknowledge_high_value)
+    except ServiceError as e:
+        raise HTTPException(409, e.message)
 
 _TERMINAL_STATUSES = {"DELIVERED", "CANCELLED"}
 _STREAM_POLL_SECONDS = 2
