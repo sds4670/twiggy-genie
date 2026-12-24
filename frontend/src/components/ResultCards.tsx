@@ -80,7 +80,12 @@ function DishCard({
           <span className="text-sm font-semibold text-orange-600">&#8377;{dish.price}</span>
           <span className="flex items-center gap-1.5 text-[11px] text-neutral-400">
             <span>&#9733; {dish.rating}</span>
-            {dish.spice_level > 0 && <span title={`Spice level ${dish.spice_level}/5`}>{'\ud83c\udf36\ufe0f'.repeat(Math.min(dish.spice_level, 3))}</span>}
+            {dish.spice_level > 0 && (
+              // The dataset's real spice scale is 0-5 (services/search.py); showing
+              // every level distinctly rather than capping the icon count at 3,
+              // which made level 4 and 5 dishes look identical to level 3.
+              <span title={`Spice level ${dish.spice_level}/5`}>{'\ud83c\udf36\ufe0f'.repeat(dish.spice_level)}</span>
+            )}
             <span>{dish.eta_min}m</span>
           </span>
         </div>
