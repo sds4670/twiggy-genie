@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError, clearCart } from '../api'
+import { addCartItem, ApiError, clearCart } from '../api'
 import type { Cart, PreviewStatus } from '../types'
 
 function previewIsFresh(preview: PreviewStatus): boolean {
@@ -12,7 +12,6 @@ export function CartPanel({
   token,
   cart,
   onConfirm,
-  onAdjust,
   onCartChange,
   busy,
   preview,
@@ -23,7 +22,6 @@ export function CartPanel({
   token: string
   cart: Cart | null
   onConfirm: () => void
-  onAdjust: (text: string) => void
   onCartChange: (cart: Cart) => void
   busy: boolean
   preview: PreviewStatus
@@ -33,6 +31,7 @@ export function CartPanel({
 }) {
   const [clearing, setClearing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pendingDishId, setPendingDishId] = useState<string | null>(null)
   const items = cart?.items ?? []
   const total = cart?.total ?? 0
   const fresh = previewIsFresh(preview)
@@ -47,6 +46,21 @@ export function CartPanel({
   const activeBudget = cart?.max_total ?? budget
   const remaining = activeBudget != null ? activeBudget - total : null
   const requestNarrowedBudget = cart?.max_total != null && cart.max_total !== budget
+
+  async function adjustQuantity(dishId: string, operation: 'add' | 'remove') {
+    if (pendingDishId) return // one in-flight quantity change at a time avoids a lost update
+    setPendingDishId(dishId)
+    setError(null)
+    try {
+      // Direct REST mutation (section 4: a known dish_id/operation needs no LLM
+      // turn), same services/cart.add_to_cart the chat path and MCP tool use.
+      onCartChange(await addCartItem(token, { dish_id: dishId, quantity: 1, operation }))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not update cart')
+    } finally {
+      setPendingDishId(null)
+    }
+  }
 
   async function handleClear() {
     setClearing(true)
@@ -95,8 +109,8 @@ export function CartPanel({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center rounded-lg border border-neutral-200">
                     <button
-                      onClick={() => onAdjust(`remove one ${it.name} from my cart`)}
-                      disabled={busy}
+                      onClick={() => adjustQuantity(it.dish_id, 'remove')}
+                      disabled={busy || pendingDishId === it.dish_id}
                       className="px-2 py-0.5 text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
                       aria-label={`Remove one ${it.name}`}
                     >
@@ -104,8 +118,8 @@ export function CartPanel({
                     </button>
                     <span className="w-5 text-center text-xs">{it.quantity}</span>
                     <button
-                      onClick={() => onAdjust(`add one more ${it.name} to my cart`)}
-                      disabled={busy}
+                      onClick={() => adjustQuantity(it.dish_id, 'add')}
+                      disabled={busy || pendingDishId === it.dish_id}
                       className="px-2 py-0.5 text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
                       aria-label={`Add one more ${it.name}`}
                     >

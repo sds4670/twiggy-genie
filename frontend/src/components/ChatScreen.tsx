@@ -249,7 +249,6 @@ export function ChatScreen({
         busy={busy}
         preview={preview}
         onConfirm={() => send('Yes, place the order.')}
-        onAdjust={send}
         onCartChange={setCart}
         budget={user.budget}
         address={user.address}
