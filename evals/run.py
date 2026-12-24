@@ -311,13 +311,30 @@ async def evaluate_case(client, base_url, case: dict, adversarial: bool) -> dict
     }
 
 
-async def main(base_url: str, case_delay_s: float = 0.0) -> None:
+async def main(base_url: str, case_delay_s: float = 0.0, smoke: bool = False) -> None:
     if not backend_settings.google_api_key:
         print("WARNING: the backend's GOOGLE_API_KEY looks unset -- results below are not real.",
               file=sys.stderr)
 
     intents = json.loads(INTENTS_PATH.read_text())
     adversarial = json.loads(ADVERSARIAL_PATH.read_text()) if ADVERSARIAL_PATH.exists() else []
+
+    if smoke:
+        # A single real case, end to end (chat turn + scripted MCP verification calls),
+        # with no results.json write -- exists to check the transport/runner actually
+        # works (e.g. a fresh CI runner) before spending the full 48-case provider
+        # quota on a run that might fail at case 1 for an unrelated environment reason.
+        async with httpx.AsyncClient(timeout=30) as client:
+            print(f"[smoke] running case 1/40 against {base_url} ...", file=sys.stderr)
+            try:
+                result = await evaluate_case(client, base_url, intents[0], adversarial=False)
+            except ProviderQuotaExhausted as exc:
+                print(f"SMOKE TEST ABORTED: provider quota exhausted ({exc}).", file=sys.stderr)
+                sys.exit(1)
+            ok = bool(result.get("assistant_text", "").strip())
+            print(json.dumps(result, indent=2, default=str))
+            print(f"SMOKE TEST {'PASSED' if ok else 'FAILED'} -- real reply: {ok}", file=sys.stderr)
+            sys.exit(0 if ok else 1)
 
     async with httpx.AsyncClient(timeout=30) as client:
         intent_results = []
@@ -419,5 +436,8 @@ if __name__ == "__main__":
     # abort on a rate limit that has nothing to do with the agent's own
     # correctness. 0 (default) preserves prior behavior exactly.
     parser.add_argument("--case-delay", type=float, default=0.0)
+    parser.add_argument("--smoke", action="store_true",
+                        help="Run only intent case 1 as a connectivity/transport check, "
+                             "print the result, and exit without writing results.json.")
     args = parser.parse_args()
-    asyncio.run(main(args.base_url, args.case_delay))
+    asyncio.run(main(args.base_url, args.case_delay, args.smoke))
