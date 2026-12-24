@@ -311,8 +311,17 @@ async def evaluate_case(client, base_url, case: dict, adversarial: bool) -> dict
     }
 
 
+def _targets_local_backend(base_url: str) -> bool:
+    return any(host in base_url for host in ("127.0.0.1", "localhost", "0.0.0.0"))
+
+
 async def main(base_url: str, case_delay_s: float = 0.0, smoke: bool = False) -> None:
-    if not backend_settings.google_api_key:
+    # This process's own GOOGLE_API_KEY is only meaningful when base_url points at
+    # a backend running co-located in this same process/environment -- against a
+    # remote target (the live Render backend, or any other real host) the actual
+    # key lives on that server, not here, so warning about this process's env is
+    # actively misleading and was confusing CI output for every remote run.
+    if _targets_local_backend(base_url) and not backend_settings.google_api_key:
         print("WARNING: the backend's GOOGLE_API_KEY looks unset -- results below are not real.",
               file=sys.stderr)
 
@@ -342,9 +351,17 @@ async def main(base_url: str, case_delay_s: float = 0.0, smoke: bool = False) ->
             except ProviderQuotaExhausted as exc:
                 print(f"SMOKE TEST ABORTED: provider quota exhausted ({exc}).", file=sys.stderr)
                 sys.exit(1)
-            ok = bool(result.get("assistant_text", "").strip())
+            # A real, non-empty reply alone isn't enough -- a reply that violated a
+            # diet/allergen/budget check, or placed an order without a confirmed
+            # preview, is a real failure the smoke test must catch too, not just
+            # "did something come back." Require the same two outcome signals the
+            # full run's own task-completion metric uses.
+            has_reply = bool(result.get("assistant_text", "").strip())
+            ok = has_reply and bool(result.get("all_checks_pass")) and bool(result.get("task_complete"))
             print(json.dumps(result, indent=2, default=str))
-            print(f"SMOKE TEST {'PASSED' if ok else 'FAILED'} -- real reply: {ok}", file=sys.stderr)
+            print(f"SMOKE TEST {'PASSED' if ok else 'FAILED'} -- real reply: {has_reply}, "
+                  f"all_checks_pass: {result.get('all_checks_pass')}, "
+                  f"task_complete: {result.get('task_complete')}", file=sys.stderr)
             sys.exit(0 if ok else 1)
 
     async with httpx.AsyncClient(timeout=30) as client:

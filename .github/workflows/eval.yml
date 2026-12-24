@@ -40,19 +40,35 @@ jobs:
 
       # Step 4 of the instruction: verify a fresh Ubuntu runner can actually complete
       # one real case before spending the full provider quota on a run that might
-      # fail at case 1 for an unrelated environment reason (this is exactly the
-      # Windows-only anyio/MCP SDK bug this workflow exists to route around).
+      # fail at case 1 for an unrelated environment reason (an earlier, now-fixed
+      # bug in this harness itself -- see evals/run.py's _targets_local_backend
+      # history -- was previously misdiagnosed as a Windows-only anyio/MCP SDK bug).
       - name: Smoke test (1 case, no results.json write)
         id: smoke
         run: |
-          python -m evals.run --base-url "${{ inputs.base_url }}" --smoke \
+          set -euo pipefail
+          python -u -m evals.run --base-url "${{ inputs.base_url }}" --smoke \
             2>&1 | tee smoke_test.log
-          tail -1 smoke_test.log | grep -q "SMOKE TEST PASSED"
+          # Primary signal: the python process's own exit code, propagated through
+          # the pipe above by `pipefail` and enforced by `set -e` -- this step fails
+          # immediately if evals.run itself exited non-zero, regardless of how
+          # stdout/stderr interleaved in the log. The grep below is a secondary,
+          # human-readable sanity check over the WHOLE log (never just its last
+          # line -- unbuffered stdout/stderr interleave, so the marker is not
+          # reliably the final line); if the exit code was already 0 this should
+          # never fail, so it only ever adds information, never a false negative.
+          grep -q "SMOKE TEST PASSED" smoke_test.log
 
       - name: Full evaluation (40 intents + 8 adversarial)
-        if: ${{ inputs.run_full == 'true' }}
+        if: ${{ inputs.run_full }}
         run: |
-          python -m evals.run --base-url "${{ inputs.base_url }}" \
+          set -euo pipefail
+          # A failed or aborted run must never let an old, previously-committed
+          # evals/results.json get uploaded as if it were this run's own fresh
+          # output -- delete the checked-out copy first, so the upload step below
+          # only ever sees a result file if evals.run actually wrote a new one.
+          rm -f evals/results.json
+          python -u -m evals.run --base-url "${{ inputs.base_url }}" \
             --case-delay "${{ inputs.case_delay }}" 2>&1 | tee full_eval.log
 
       - name: Record final metadata alongside the results

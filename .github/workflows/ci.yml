@@ -17,6 +17,9 @@ jobs:
       # No API keys needed: conftest.py forces an in-memory SQLite engine and
       # every test exercises real service/MCP code, never a live LLM call.
       - run: cd backend && python -m pytest -q
+      # Regression test for eval.yml's own success-detection contract (Dec 2026
+      # fix) -- no network/LLM calls, just evals/run.py's exit-code logic.
+      - run: python -m pytest -q evals/test_run_exit_code.py
 
   frontend-build:
     runs-on: ubuntu-latest
