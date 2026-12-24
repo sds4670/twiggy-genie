@@ -1,8 +1,25 @@
 from sqlalchemy import func, select
 
+from app.core.security import RateLimiter
 from app.models import Dish, Restaurant
 
 INJECTED = {"R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"}
+
+
+def test_rate_limiter_blocks_after_configured_limit_then_recovers(monkeypatch):
+    # Phase 4 item 25 of the Dec 2026 audit: guest/eval endpoint rate limiting.
+    # A standalone instance with its own small limit (not the shared app-wide
+    # _eval_limiter, whose real 60/min would make this test slow and could
+    # pollute the limiter state for every other test hitting /api/eval/token).
+    import app.core.security as sec
+    clock = [0.0]
+    monkeypatch.setattr(sec.time, "monotonic", lambda: clock[0])
+    limiter = RateLimiter(per_min=3)
+    assert all(limiter.allow("1.2.3.4") for _ in range(3))
+    assert limiter.allow("1.2.3.4") is False  # 4th request in the same window is rejected
+    assert limiter.allow("5.6.7.8") is True  # a different key has its own independent window
+    clock[0] += 61  # past the sliding window
+    assert limiter.allow("1.2.3.4") is True
 
 
 def test_seed_counts_and_ids(db):

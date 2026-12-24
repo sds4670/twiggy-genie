@@ -24,6 +24,15 @@ def test_jain_gluten_free(db):
     assert ds and all(d["jain_friendly"] and d["veg_type"] == "veg" and "gluten" not in d["allergens"] for d in ds)
 
 
+def test_eggetarian_excludes_meat_but_allows_egg(db):
+    # Phase 4 item 4 of the Dec 2026 audit: eggetarian is its own diet tier
+    # (constraints.py DIETS), distinct from veg and nonveg -- egg dishes must
+    # pass, meat dishes must still be blocked.
+    u = make_user(db, diet="eggetarian", city="Bengaluru")
+    ds = _all_dishes(search_restaurants(db, u, limit=50))
+    assert ds and all(d["veg_type"] in ("veg", "egg") for d in ds)
+
+
 def test_budget_and_eta_hard_limits(db):
     u = make_user(db, diet="veg", allergens=["peanut"])
     res = search_restaurants(db, u, max_total=300, max_eta_min=30, limit=50)

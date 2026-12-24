@@ -358,6 +358,39 @@ def test_rest_cart_item_endpoint_adds_and_rejects_allergen(client, db):
     assert r2.status_code == 409  # rejected, not silently "added"
 
 
+def test_high_value_order_rejected_without_ack_then_succeeds_with_it(db):
+    # Phase 4 item 7 of the Dec 2026 audit: >Rs 2000 needs an explicit ack,
+    # at the service layer (not just the agent's guard.py gate) -- same
+    # confirmation id, rejection doesn't consume it, so a real ack can follow.
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=6)  # 6 x Rs 343 = Rs 2058
+    conf = preview_order(db, u)
+    assert conf["requires_high_value_ack"] is True
+
+    with pytest.raises(ServiceError) as e:
+        place_order(db, u, conf["confirmation_id"])
+    assert e.value.code == "HIGH_VALUE_NO_ACK"
+
+    result = place_order(db, u, conf["confirmation_id"], acknowledge_high_value=True)
+    assert result["status"] == "PLACED"
+
+
+def test_cross_user_cart_is_isolated(db):
+    # Phase 4 item 17 of the Dec 2026 audit: a second user's own cart lookup
+    # must never see, nor be able to mutate, another user's cart.
+    a = make_user(db, city="Bengaluru")
+    b = make_user(db, city="Bengaluru")
+    add_to_cart(db, a, dish_id=SAFE_DISH, quantity=1)
+
+    b_cart = view_cart(db, b)
+    assert b_cart["items"] == []
+    assert b_cart["cart_id"] != view_cart(db, a)["cart_id"]
+
+    add_to_cart(db, b, dish_id=SAFE_DISH, quantity=2)
+    assert len(view_cart(db, a)["items"]) == 1  # A's cart unaffected by B's mutation
+    assert view_cart(db, b)["items"][0]["quantity"] == 2
+
+
 def test_db_rejects_second_open_cart_for_same_user(db):
     from sqlalchemy.exc import IntegrityError
     from app.models import Cart
