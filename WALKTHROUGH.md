@@ -173,3 +173,105 @@ fix). Both from live-reproduced root causes, never from re-running and hoping.
 
 **If stuck, fall back to**: "That's enforced in `services/`, not in the agent
 or the API — let me show you the function."
+
+---
+
+## Final submission appendix (Dec 2026 sprint) — topic-by-topic reference
+
+Each line below is the one-sentence answer plus the exact file to open if asked
+to go deeper. Facts current as of commit `a60adf3` + this sprint's final commits.
+
+1. **Complete system architecture**: §2-minute architecture explanation above;
+   diagram in `ARCHITECTURE.md` §1. One FastAPI process, three entry points
+   (REST, SSE chat, MCP), one `services/` layer, one Postgres database.
+2. **Request lifecycle**: `ARCHITECTURE.md` §4-5 (sequence diagrams) — a chat
+   message becomes an LLM turn, which calls MCP tools, which call `services/`,
+   which touch Postgres; a structured UI action (filter, quantity stepper,
+   checkout) now skips the LLM entirely via the REST adapters in §12 below.
+3. **All eight MCP tools**: `backend/app/mcp/server.py` — each tool is three
+   lines (resolve user from the bearer-auth contextvar, call one `services/`
+   function, wrap the result in `{ok, data|error}`). Exact names:
+   `search_restaurants, get_menu, add_to_cart, view_cart, preview_order,
+   place_order, track_order, cancel_order` — verified live against the
+   deployed `/mcp` endpoint with a real MCP client this sprint (exactly these
+   8, nothing more).
+4. **REST/MCP shared service layer**: as of this sprint, every one of the 8
+   tools has a REST equivalent (`GET /api/restaurants/search`,
+   `GET /api/restaurants/{id}/menu`, `POST /api/cart/item`, `GET /api/cart`,
+   `POST /api/orders/preview`, `POST /api/orders/confirm`, `GET
+   /api/orders/track`, `POST /api/orders/{id}/cancel`) calling the identical
+   function — proven, not asserted, by `backend/tests/test_rest_mcp_parity.py`
+   (11 security scenarios re-driven through REST only) and
+   `test_cart_genie_sync.py` (real MCP-protocol proof of one shared cart
+   state). README.md §11 has the full endpoint table.
+5. **LangGraph agent workflow**: `backend/app/agent/graph.py` — a two-node
+   loop (`agent_node` calls the LLM with the 8 tools bound; `tools_node`
+   executes any tool calls, enforcing the guard before `place_order`). State
+   is one `messages` list threaded through every turn, provider-agnostic.
+6. **Confirmation security**: `backend/app/agent/guard.py` (code-level gate,
+   never the prompt) + `backend/app/services/orders.py::place_order` (locks
+   cart row then confirmation row, re-validates diet/allergen/open-status/
+   price inside the transaction, rejects reuse/expiry/wrong-user/stale-cart/
+   price-change). §9 above has the full list of what re-validates.
+7. **Gemini/Groq failover**: `backend/app/agent/llm.py`
+   (`classify_llm_error`, `is_failover_eligible`, per-provider cooldowns) +
+   `graph.py::agent_node`'s try-in-order loop, strictly before any tool runs
+   for that turn so a mid-turn provider swap can never double-execute a tool.
+   Live-verified in production both directions (24 Dec incident, §ARCHITECTURE
+   §13).
+8. **Conversation state management**: `messages` (full LangChain message
+   history) is the only agent-side state carried across turns; the frontend
+   additionally tracks `awaiting_confirmation`/cart/preview locally but always
+   re-derives them from real tool results, never invents them. A "new
+   conversation" (`ChatScreen.tsx::newConversation()`) resets only the chat
+   transcript — cart/order state is the user's real database state and
+   deliberately survives it (see code comment at that function). No
+   confirmation id is ever persisted client-side (checked via `localStorage`
+   audit this sprint — only the auth token, user profile and voice
+   preferences are): a page reload can never silently resurrect a stale
+   confirmation.
+9. **SSE streaming**: `backend/app/api/chat.py` (agent turns) and
+   `backend/app/api/orders.py::stream` (order-status push) — both run the
+   actual async work as a decoupled `asyncio.Task` feeding a queue rather than
+   nesting the MCP client's task group inside Starlette's own (the root cause
+   of a real production outage fixed earlier this project, documented in
+   `AI_USAGE.md` T9).
+10. **Voice architecture**: `frontend/src/components/VoiceButton.tsx`
+    (Web Speech API STT, feature-detected, fills an editable text input —
+    never auto-sends, so voice input goes through the exact same guard as
+    typed text and structurally cannot bypass confirmation) and
+    `frontend/src/lib/speak.ts` (SpeechSynthesis TTS, feature-detected,
+    locale-aware, cancel-on-new-turn). Clear error states for permission
+    denial and unsupported browsers; reviewed by code audit this sprint (no
+    browser-automation tool was available to click-test actual audio output).
+11. **Evaluation methodology**: `evals/run.py` drives the live agent over real
+    SSE for 40 official intents + 8 adversarial cases, verifying outcomes via
+    *separate scripted MCP calls* (never the model's own claim of what it
+    did), and reports two distinct numbers — assertion success (per-check) and
+    complete task success (per-case, including "the cart isn't trivially
+    empty"). Quota-aware: aborts the whole run on detected provider quota
+    exhaustion rather than recording misleading FAILs.
+12. **One genuine failure and how it was fixed**: see "Three strongest
+    engineering achievements" #2 above, and `AI_USAGE.md` T11/T15 for the full
+    root-cause trail — e.g. `place_order` was discarding the freshly
+    re-validated total and always charging the stale preview amount on a
+    dish-price change with no cart-version bump; fixed with an explicit
+    `PRICE_CHANGED` rejection, verified by a dedicated test
+    (`test_price_change_after_preview_rejected`, re-proven through REST this
+    sprint in `test_rest_mcp_parity.py`).
+13. **Engineering trade-offs**: single FastAPI process (no horizontal scaling
+    story yet — in-memory rate limiter and MCP schema cache both assume one
+    process); REST's `preview`/`confirm` adapters exist but are not yet wired
+    into the checkout UI (chat path still used there) — a deliberate scope cut
+    this sprint, not an oversight; `.github/workflows/eval.yml` is
+    `workflow_dispatch`-only by design (burns real LLM quota, must never run
+    on every push).
+14. **Known limitations**: see "Three honest limitations" above, plus: true
+    simultaneous-thread concurrent-checkout safety is implemented
+    (cart-row-then-confirmation-row locking) and reasoned about
+    (`ARCHITECTURE.md` §10) but not independently verified under genuine
+    concurrent load in this repo's SQLite-backed test suite — a real
+    multi-connection Postgres test or staging load test would be needed for
+    that; manual image verification of all 46 dish photos was a spot-check
+    (11/46 + 2 fallbacks), not exhaustive, and found/fixed one watermarked
+    photo (`gulab-jamun.webp`).
