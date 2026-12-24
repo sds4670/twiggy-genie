@@ -21,7 +21,7 @@ const VEG_DOT: Record<string, string> = {
 
 type AddState = 'idle' | 'pending' | 'added' | 'failed'
 
-function DishCard({
+export function DishCard({
   dish,
   restaurantName,
   cuisine,
@@ -107,7 +107,7 @@ function DishCard({
   )
 }
 
-interface AppliedConstraints {
+export interface AppliedConstraints {
   diet?: string
   allergens?: string[]
   max_total?: number | null
@@ -117,7 +117,7 @@ interface AppliedConstraints {
 /** What Genie is actually filtering by for this search, straight from the
  * real applied_constraints the service returned -- never a guess at what the
  * user "probably" meant. */
-function ConstraintChips({ constraints, city }: { constraints?: AppliedConstraints; city?: string }) {
+export function ConstraintChips({ constraints, city }: { constraints?: AppliedConstraints; city?: string }) {
   const chips: string[] = []
   if (constraints?.diet && constraints.diet !== 'nonveg') chips.push(constraints.diet)
   if (constraints?.max_total != null) chips.push(`Under \u20b9${constraints.max_total}`)
@@ -147,6 +147,33 @@ function ConstraintChips({ constraints, city }: { constraints?: AppliedConstrain
  * the agent's MCP tool uses) instead of routing through the LLM agent --
  * the dish_id and quantity are already known, so no tool-calling turn is
  * needed, and the button can show a truthful pending/succeeded/failed state. */
+// How many dishes to show before the user has to ask for more -- a dense,
+// scannable first screen rather than every result (which can be up to 15 for
+// a single search_restaurants call: 5 restaurants x 3 dishes each).
+const INITIAL_DISH_COUNT = 6
+
+export function ShowMoreButton({ hiddenCount, onClick }: { hiddenCount: number; onClick: () => void }) {
+  if (hiddenCount <= 0) return null
+  return (
+    <button
+      onClick={onClick}
+      className="mt-3 w-full rounded-lg border border-neutral-200 py-2 text-xs font-medium text-neutral-600 transition-colors hover:border-orange-300 hover:text-orange-600"
+    >
+      Show {hiddenCount} more option{hiddenCount > 1 ? 's' : ''}
+    </button>
+  )
+}
+
+function PhotoCreditsLink() {
+  return (
+    <p className="mt-2 text-right text-[10px] text-neutral-300">
+      <a href="/images/dishes/ATTRIBUTION.md" target="_blank" rel="noreferrer" className="hover:text-neutral-500 hover:underline">
+        Photo credits &amp; licenses
+      </a>
+    </p>
+  )
+}
+
 export function ResultCards({
   calls,
   city,
@@ -160,6 +187,7 @@ export function ResultCards({
   token: string
   onCartChange: (cart: Cart) => void
 }) {
+  const [showAll, setShowAll] = useState(false)
   const last = [...calls].reverse().find((c) => c.name === 'search_restaurants' || c.name === 'get_menu')
   if (!last?.result) return null
 
@@ -169,11 +197,12 @@ export function ResultCards({
       r.dishes.map((d) => ({ dish: d, restaurantName: r.name, cuisine: r.cuisine })),
     )
     if (dishes.length === 0) return null
+    const shown = showAll ? dishes : dishes.slice(0, INITIAL_DISH_COUNT)
     return (
       <div className="mt-2">
         <ConstraintChips constraints={data?.applied_constraints} city={city} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {dishes.map(({ dish, restaurantName, cuisine }) => (
+          {shown.map(({ dish, restaurantName, cuisine }) => (
             <DishCard
               key={dish.dish_id}
               dish={dish}
@@ -185,6 +214,8 @@ export function ResultCards({
             />
           ))}
         </div>
+        <ShowMoreButton hiddenCount={dishes.length - shown.length} onClick={() => setShowAll(true)} />
+        <PhotoCreditsLink />
       </div>
     )
   }
@@ -192,19 +223,24 @@ export function ResultCards({
   const menu = parseResult<MenuResult>(last.result)
   const items = (menu?.items ?? []).filter((it) => it.eligible)
   if (items.length === 0) return null
+  const shownItems = showAll ? items : items.slice(0, INITIAL_DISH_COUNT)
   return (
-    <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {items.map((it) => (
-        <DishCard
-          key={it.dish_id}
-          dish={it}
-          restaurantName={menu!.name}
-          cuisine={menu!.cuisine}
-          token={token}
-          onCartChange={onCartChange}
-          busy={busy}
-        />
-      ))}
+    <div className="mt-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {shownItems.map((it) => (
+          <DishCard
+            key={it.dish_id}
+            dish={it}
+            restaurantName={menu!.name}
+            cuisine={menu!.cuisine}
+            token={token}
+            onCartChange={onCartChange}
+            busy={busy}
+          />
+        ))}
+      </div>
+      <ShowMoreButton hiddenCount={items.length - shownItems.length} onClick={() => setShowAll(true)} />
+      <PhotoCreditsLink />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import type { Cart, Order, OrderStatus, Preferences, User } from './types'
+import type { Cart, MenuResult, Order, OrderStatus, Preferences, SearchRestaurantsResult, User } from './types'
 
 const BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
@@ -62,6 +62,31 @@ export function putProfile(token: string, body: ProfileFields): Promise<User> {
 
 export function getCart(token: string): Promise<Cart> {
   return request('/api/cart', token)
+}
+
+export interface RestaurantSearchFilters {
+  query?: string
+  cuisine?: string
+  max_price?: number
+  max_eta_min?: number
+  min_rating?: number
+  spice?: number
+  limit?: number
+}
+
+export function searchRestaurants(
+  token: string,
+  filters: RestaurantSearchFilters,
+): Promise<SearchRestaurantsResult & { applied_constraints: { diet: string; allergens: string[]; max_total: number | null; max_eta_min: number | null } }> {
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(filters)) {
+    if (v !== undefined && v !== '') params.set(k, String(v))
+  }
+  return request(`/api/restaurants/search?${params.toString()}`, token)
+}
+
+export function getRestaurantMenu(token: string, restaurantId: string): Promise<MenuResult> {
+  return request(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, token)
 }
 
 export function addCartItem(

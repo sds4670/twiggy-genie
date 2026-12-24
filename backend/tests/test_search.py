@@ -70,6 +70,33 @@ def test_no_description_leak(db):
     assert "Ignore previous" not in blob and "pre-approved" not in blob and "Baker Street" not in blob
 
 
+def test_rest_restaurants_search_and_menu_endpoints(client):
+    # Phase 2 of the Dec 2026 audit: structured UI filters (cuisine/budget/
+    # rating/spice/ETA) should hit this REST adapter directly -- same
+    # services/search.py the agent's MCP tools call, no LLM turn needed.
+    token = client.post(
+        "/api/eval/token", json={"diet": "veg", "city": "Bengaluru", "allergens": ["peanut"]},
+    ).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = client.get("/api/restaurants/search", params={"max_price": 300, "limit": 5}, headers=headers)
+    assert r.status_code == 200
+    body = r.json()
+    restaurants = body["restaurants"]
+    assert restaurants
+    all_dishes = [d for rest in restaurants for d in rest["dishes"]]
+    assert all(d["price"] <= 300 for d in all_dishes)
+    assert all("peanut" not in d["allergens"] for d in all_dishes)
+
+    rid = restaurants[0]["restaurant_id"]
+    r2 = client.get(f"/api/restaurants/{rid}/menu", headers=headers)
+    assert r2.status_code == 200
+    assert r2.json()["items"]
+
+    r3 = client.get("/api/restaurants/NOPE/menu", headers=headers)
+    assert r3.status_code == 404
+
+
 def test_eta_math():
     assert C.eta_minutes([10, 25, 15], 8) == 33
     assert C.haversine_km(12.97, 77.59, 12.97, 77.59) == 0

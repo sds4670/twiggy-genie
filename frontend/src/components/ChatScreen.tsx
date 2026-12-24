@@ -6,6 +6,7 @@ import { MessageText } from '../lib/markdown'
 import type { Cart, ChatMessage, OrderStatus, Preferences, PreviewStatus, User } from '../types'
 import { CartDrawer } from './CartDrawer'
 import { CartPanel } from './CartPanel'
+import { DiscoverPanel } from './DiscoverPanel'
 import { OrderHistory } from './OrderHistory'
 import { OrderTracking } from './OrderTracking'
 import { ProfileEditor } from './ProfileEditor'
@@ -80,6 +81,7 @@ export function ChatScreen({
   })
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [discoverOpen, setDiscoverOpen] = useState(false)
   const [preferences, setPreferences] = useState<Preferences | null>(null)
   const [voicePrefs, setVoicePrefsState] = useState(() => loadVoicePrefs())
   const [replyLanguage, setReplyLanguage] = useState<GenieLanguage>('en')
@@ -365,6 +367,13 @@ export function ChatScreen({
             edit
           </button>
           <button
+            onClick={() => setDiscoverOpen(true)}
+            title="Browse restaurants with filters -- no chat message needed"
+            className="text-xs text-neutral-400 hover:text-neutral-600"
+          >
+            Browse
+          </button>
+          <button
             onClick={newConversation}
             disabled={messages.length === 0}
             title="Start a new conversation (your cart and orders are unaffected)"
@@ -524,6 +533,26 @@ export function ChatScreen({
 
       {profileOpen && (
         <ProfileEditor token={token} user={user} onClose={() => setProfileOpen(false)} onSaved={onUserUpdate} />
+      )}
+
+      {discoverOpen && (
+        <div
+          className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-black/20 p-4 pt-10 sm:pt-16"
+          onClick={() => setDiscoverOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl border border-neutral-200 bg-white p-4 shadow-lg animate-fade-in-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-display text-sm font-semibold text-neutral-900">Browse restaurants</h3>
+              <button onClick={() => setDiscoverOpen(false)} className="text-xs text-neutral-400 hover:text-neutral-600">
+                Close
+              </button>
+            </div>
+            <DiscoverPanel token={token} city={user.city} busy={busy} onCartChange={setCart} />
+          </div>
+        </div>
       )}
 
       {cartCount > 0 && (

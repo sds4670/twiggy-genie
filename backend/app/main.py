@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, text
 
-from .api import auth, cart, chat, orders
+from .api import auth, cart, chat, orders, restaurants
 from .core.config import settings
 from .core.db import Base, SessionLocal, engine
 from .mcp.server import build_mcp_route, build_server
@@ -51,6 +51,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(cart.router, prefix="/api")
+app.include_router(restaurants.router, prefix="/api")
 if settings.env != "prod":
     from .api import dev
     app.include_router(dev.router, prefix="/api")
