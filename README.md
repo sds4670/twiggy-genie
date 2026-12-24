@@ -500,13 +500,17 @@ quota and was correctly aborted rather than recorded. Later the same day, a
 production outage was found and fixed (Gemini's live `GOOGLE_API_KEY` had gone
 invalid; Groq failover is now live-verified in production — see
 FINAL_REPORT.md 5b) and language/voice/ordering-intent refinements were added.
-A fresh 48-case run against this exact code has not yet completed: with Gemini
-still broken, all traffic rides Groq's free tier, which caps at **10
-requests/minute and 100 requests/day** — confirmed live by hitting both limits
-during an eval attempt (`evals/run.py --case-delay` was added to pace future
-runs against a low-RPM provider). **No fabricated numbers are reported at any
-point** — every aborted/incomplete attempt was discarded, not written, and this
-gap is disclosed rather than hidden (FINAL_REPORT.md 5b/9).
+**Update, same day**: the user replaced Gemini's key on Render; live-verified
+working immediately after (`llm_provider: "gemini"` on a real turn with a real
+tool call), removing the Groq capacity ceiling as the production bottleneck.
+Four further fresh-eval attempts were then made and all four failed at the
+same point — not Render, not Gemini/Groq capacity, but a reproducible,
+Windows-specific bug in the `mcp` SDK's anyio-based client that only this
+particular dev machine triggers (confirmed via 8 isolated repro scripts; the
+live backend's own tool calls, run continuously on Linux, are unaffected —
+see FINAL_REPORT.md 5b for the full repro). **No fabricated numbers are
+reported at any point** — every aborted/incomplete attempt was discarded, not
+written, and this gap is disclosed rather than hidden (FINAL_REPORT.md 5b/9).
 
 Two known dataset/catalog mismatches, not agent bugs: intent 5 asks for paneer
 biryani in Pune, which doesn't exist in the catalog (68 such dishes exist, only
@@ -545,11 +549,10 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 - **25 km/h constant travel speed + city-centroid distance** — a documented
   simplification; the dataset has no live traffic or precise user geocode.
 - **Free-tier LLM quota is a soft ceiling, not a hard one** — automatic Gemini-
-  >Groq failover with cooldowns, live-verified in production. **Known current
-  issue (24 Dec)**: Gemini's live `GOOGLE_API_KEY` on Render is invalid, so all
-  traffic rides Groq's free tier, which itself caps at 10 req/min and 100
-  req/day (confirmed live) — a real, disclosed operational risk until Gemini's
-  key is replaced, not a design gap.
+  >Groq failover with cooldowns, live-verified in production. Gemini's live
+  `GOOGLE_API_KEY` on Render went invalid for part of 24 Dec and was replaced
+  and re-verified working the same day; Groq (10 req/min, 100 req/day free
+  tier) remains the fallback's own ceiling if Gemini ever fails again.
 - **Order-status SSE stream polls the DB every 2s internally** rather than
   subscribing to a true write-time event bus — a documented simplification; the
   client sees a genuine single long-lived push connection either way, and only
@@ -565,7 +568,7 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Order simulator (background lifecycle advancement) | Done |
 | MCP server, 8 tools at `/mcp` | Done — deployed, verified live with a real MCP client |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
-| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — **live-verified in production** 24 Dec (real chat + full real order flow via Groq, `llm_provider: "groq"`); Gemini's own live key is currently invalid, see section 14 |
+| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — **live-verified in production** 24 Dec, both directions: a real order flow via Groq (`llm_provider: "groq"`) while Gemini's key was briefly invalid, then a real chat turn via Gemini (`llm_provider: "gemini"`) after the key was replaced |
 | Quota-aware error classification (daily quota vs. rate limit vs. auth error) | Done |
 | MCP tool-schema caching | Done |
 | Frontend (chat, markdown, result cards, tool-call trace, cart, tracking, voice in+out) | Done |

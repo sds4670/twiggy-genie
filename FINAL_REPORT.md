@@ -303,11 +303,33 @@ disk, and the 0.5 -> 0.825 before/after table in section 5a, both predate this s
 language/voice/ordering-intent/auth-failover changes. No complete automated run exists
 against the exact current code — only the qualitative, live, hand-run verification
 above (which exercises the same tool-calling/guardrail/confirmation paths the eval
-harness checks). This is disclosed as a known gap, not papered over; a fresh
-`evals/results.json` should be captured once Gemini's key is fixed (removing the
-10/100-per-Groq ceiling as the bottleneck) by running
-`evals/run.py --base-url <live> --case-delay 10` (a smaller delay is enough once Gemini,
-not Groq, is carrying normal traffic).
+harness checks). This is disclosed as a known gap, not papered over.
+
+**Update, same day, after the user replaced Gemini's key on Render**: live-verified
+immediately afterward — `provider_status()` reports Gemini `configured: true,
+in_cooldown: false`, and a real chat turn returned `llm_provider: "gemini"` with a real
+tool call and no invented data. This removes the Groq 10/100 ceiling as the production
+bottleneck. A fresh 48-case run was then attempted four more times against the live
+deployment and **failed every time at the same point** — not a Render/network problem
+(ruled out directly: plain `curl`/`httpx` calls to the same host succeed throughout) but
+a reproducible, Windows-specific bug in the `mcp` Python SDK's anyio-based
+`streamable_http_client`: on this exact dev machine, the very first MCP tool call made
+in a process succeeds reliably, but any MCP call preceded by so much as a bare
+`await asyncio.sleep(0.1)` earlier in the same event loop fails with
+`ExceptionGroup: unhandled errors in a TaskGroup` / `ConnectError`, 100% reproducibly,
+confirmed via eight minimal, isolated repro scripts (ruling out httpx version, event-loop
+policy, and connection reuse as the cause along the way). Since `evals/run.py`
+necessarily makes a chat SSE call before each verification MCP call in the same process,
+it hits this every time on this machine. This is a genuine local-sandbox limitation, not
+an application defect: the live backend's own tool calls (verified repeatedly, by direct
+MCP-client script and by real chat turns, throughout this session) are unaffected,
+because the deployed FastAPI process runs continuously on Linux (Render), not as a
+freshly-started Windows process per case. No code in `backend/app/` was changed to work
+around this — only an unused experimental harness file was written, tested, and removed
+again once it didn't help. **The fresh eval run remains the one deliverable not obtained
+this session**; it should be attempted from a Linux CI runner or a different machine, or
+by restructuring `evals/run.py` to isolate each case's MCP verification calls in their
+own subprocess (the one mitigation not yet tried, since the simpler ones all failed).
 
 ## 6. Security audit findings (this session)
 
@@ -335,14 +357,13 @@ not Groq, is carrying normal traffic).
 - 25 km/h constant travel speed + city-centroid distance — a documented simplification.
 - The order-status SSE stream polls the DB every 2s internally; it is a genuine push
   connection to the client but not a from-scratch DB pub/sub system.
-- **Gemini's live `GOOGLE_API_KEY` on Render is currently invalid** (401/400 "API key
-  not valid") — a real, unresolved production issue, not a code defect. Groq is
-  configured and live-verified as the failover, so the chatbot still answers, but 100%
-  of traffic now rides Groq's free tier, which caps at **10 requests/minute and 100
-  requests/day** — confirmed live by exhausting it during this session's own eval
-  attempt. Until Gemini's key is replaced, the live service has materially less
-  headroom than its design (two independent providers) intends, and a burst of normal
-  user traffic alone (no testing needed) could hit the same daily cap.
+- **Resolved, same session**: Gemini's live `GOOGLE_API_KEY` on Render was invalid
+  (401/400 "API key not valid") for part of this session; the user replaced it on
+  Render and it is now live-verified working (`llm_provider: "gemini"` on a real turn
+  with a real tool call). Groq remains configured as the failover, independently
+  verified working; its free tier (10 requests/minute, 100/day) is no longer the sole
+  capacity behind production traffic, though it remains the fallback's own ceiling if
+  Gemini ever fails again.
 - No browser-automation tool was available in any session to date; all frontend
   verification has been `tsc`/`oxlint`/`npm run build` plus curl/MCP calls against a
   running backend, never a literal click-through in a rendered browser. Stated honestly,
@@ -403,16 +424,24 @@ honestly rather than ignored because they come from a competitor.
   zero real matches (24 Dec)
 - [ ] Live-browser click-through verification — **not done**, no browser tool available
   in any session to date; stated as a known limitation, not claimed as done
-- [ ] A fresh, complete eval run against the exact current code — **not done**. The
-  genuine 0.825 task-completion run (section 5a) and this session's language/voice/
-  intent-split/auth-failover changes (section 5b) have never both been measured in one
-  run: Groq's free-tier 10/min + 100/day cap (confirmed live, section 5b) was the whole
-  of production capacity today with Gemini still broken, and a 48-case run would risk
-  re-exhausting it. `evals/results.json` on disk still holds the pre-reliability-fix run
-  from 23 Dec. **This is the single most important remaining step before submission**:
-  fix Gemini's live key (removes the bottleneck entirely), then run
-  `evals/run.py --base-url <live> --case-delay 10` once and commit the real
+- [x] Gemini's live `GOOGLE_API_KEY` on Render replaced by the user and live-verified
+  working (24 Dec, after the section 5b audit) — real chat turn, real tool call,
+  `llm_provider: "gemini"`
+- [ ] A fresh, complete eval run against the exact current code — **still not done**,
+  for a different reason than before. With Gemini's key now fixed, four further
+  attempts were made and all four failed at the same point from a reproducible,
+  Windows-specific `mcp` SDK/anyio bug confirmed local to this dev machine (not Render,
+  not the app, not Gemini/Groq capacity — see section 5b's update for the full isolated
+  repro). `evals/results.json` on disk still holds the pre-reliability-fix run from
+  23 Dec. **This is the single most important remaining step before submission**: run
+  `evals/run.py --base-url <live>` from a Linux machine or CI runner (where this
+  Windows-specific bug would not apply), or restructure the harness to isolate each
+  case's MCP verification calls in a subprocess, then commit the real
   `evals/results.json` it produces.
+- [x] `PROJECT_GUIDE.md` restructured into the 10 requested modules (fundamentals
+  through deployment), `INTERVIEW_PREP.md` updated to 100+ Q&A across the 5 requested
+  categories with today's stale facts corrected, `WALKTHROUGH.md` added (demo script,
+  files-to-open list, 3 strengths, 3 limitations, AI-usage disclosure, revision sheet)
 
 ## 10. Rubric scorecard (conservative, evidence-cited, 24 Dec 2026)
 

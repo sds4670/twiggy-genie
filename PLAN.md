@@ -238,6 +238,33 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   most important remaining action before submission is fixing Gemini's live key, which
   removes the Groq ceiling entirely and allows a true fresh eval run.
 
+- [x] T18 Final verification + interview-prep pass (24 Dec, same day, from a
+  "verify production + prepare interview materials + mock interview" instruction).
+  User replaced Gemini's `GOOGLE_API_KEY` on Render; live-verified working (`llm_
+  provider: "gemini"`, real tool call). Re-verified live: MCP endpoint (401 without a
+  token, exact 8 tools with one), CI green on `fa55f5c`, frontend reachable. Attempted
+  a fresh 48-case eval four more times; all four failed at the identical point.
+  Root-caused with 8 minimal isolated repro scripts rather than assumed: a
+  reproducible, Windows-specific bug in the `mcp` SDK's anyio-based
+  `streamable_http_client` -- any MCP call preceded by *any* prior `await` in the same
+  process (even a bare `asyncio.sleep`) fails 100% of the time on this dev machine;
+  ruled out httpx version, event-loop policy, and connection reuse as the cause; ruled
+  out Render/network (plain httpx to the same host succeeds throughout). Not a code
+  defect and not reproducible in production (the live backend's own tool calls, run
+  continuously on Linux, work correctly, verified repeatedly this session) -- wrote,
+  tested, and then removed an experimental subprocess-isolation workaround once it
+  didn't fix it either, rather than leave unused code or force a fix that doesn't work.
+  Restructured `PROJECT_GUIDE.md` into the 10 requested modules (fundamentals through
+  deployment, with an ER diagram, a fully traced example request, and the real
+  debugging incident narrative); updated `INTERVIEW_PREP.md`'s 100+ Q&A bank for
+  today's stale facts (voice/language/time-of-day were "not implemented," now are;
+  Groq failover "unproven," now live-verified both directions) and mapped it onto the
+  5 requested categories; added `WALKTHROUGH.md` (60s intro, 2-min architecture, 5-min
+  demo, 10-min code walkthrough with exact files/functions, 3 strengths, 3 honest
+  limitations, AI-usage disclosure, one-page revision sheet). `README.md`/
+  `FINAL_REPORT.md` updated with today's findings in both directions (Gemini fixed,
+  new eval blocker identified).
+
 ## Schedule
 | Day | Goal |
 |---|---|
