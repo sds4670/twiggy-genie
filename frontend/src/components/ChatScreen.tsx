@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { cartFromEvent, getPreferences, streamChat } from '../api'
+import { cartFromEvent, getCart, getPreferences, streamChat } from '../api'
 import { speak, speechSynthesisSupported, stopSpeaking, type GenieLanguage } from '../lib/speak'
 import { loadVoicePrefs, saveVoicePrefs, type LanguagePref } from '../lib/voicePrefs'
 import { MessageText } from '../lib/markdown'
@@ -51,6 +51,7 @@ export function ChatScreen({
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [cart, setCart] = useState<Cart | null>(null)
+  const [cartLoading, setCartLoading] = useState(true)
   const [preview, setPreview] = useState<PreviewStatus>({
     awaitingConfirmation: false,
     expiresAt: null,
@@ -91,6 +92,29 @@ export function ChatScreen({
     getPreferences(token)
       .then(setPreferences)
       .catch(() => setPreferences(null))
+  }, [token])
+
+  useEffect(() => {
+    // Hydrate the cart from the authenticated user's own server state on mount
+    // and whenever the token changes (login/logout/user switch), so a page
+    // refresh never shows a wrongly-empty cart while the real one is loading,
+    // and a previous user's cart can never leak into the next session.
+    let cancelled = false
+    setCart(null)
+    setCartLoading(true)
+    getCart(token)
+      .then((c) => {
+        if (!cancelled) setCart(c)
+      })
+      .catch(() => {
+        if (!cancelled) setCart(null)
+      })
+      .finally(() => {
+        if (!cancelled) setCartLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [token])
 
   function pushSystemMessage(text: string) {
@@ -191,6 +215,7 @@ export function ChatScreen({
         onCartChange={setCart}
         budget={user.budget}
         address={user.address}
+        loading={cartLoading}
       />
       <OrderTracking token={token} onStatusChange={handleOrderStatusChange} />
       <OrderHistory token={token} onCartChange={setCart} onReordered={handleReordered} />

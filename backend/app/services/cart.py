@@ -146,7 +146,9 @@ def view_cart(db: Session, user: User) -> dict:
         return {"cart_id": cart.id if cart else None, "items": [], "total": 0,
                 "version": cart.version if cart else 0,
                 "restaurant_id": cart.restaurant_id if cart else None, "restaurant_name": None,
-                "eta_min": None}
+                "eta_min": None,
+                "max_total": cart.max_total if cart else None,
+                "max_eta_min": cart.max_eta_min if cart else None}
     dishes = {d.id: d for d in db.scalars(select(Dish).where(Dish.id.in_([i.dish_id for i in cart.items])))}
     rest = db.get(Restaurant, cart.restaurant_id)
     lat, lng = user_location(db, user)
@@ -161,7 +163,13 @@ def view_cart(db: Session, user: User) -> dict:
     eta = C.eta_minutes(preps, travel) if rest else None
     return {"cart_id": cart.id, "items": items_out, "total": total, "version": cart.version,
             "restaurant_id": cart.restaurant_id, "restaurant_name": rest.name if rest else None,
-            "eta_min": eta}
+            "eta_min": eta,
+            # The request-specific constraint actually in force for this cart (CLAUDE.md
+            # #4: tighten-only) -- distinct from the user's own profile default, which the
+            # frontend already has from `user.budget`. Without this, the UI had no way to
+            # tell "a request this round asked for a tighter budget than the profile" from
+            # "no request constraint was ever given" (section 2.6 of the Dec 2026 audit).
+            "max_total": cart.max_total, "max_eta_min": cart.max_eta_min}
 
 
 def clear_cart(db: Session, user: User) -> dict:

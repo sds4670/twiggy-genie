@@ -18,6 +18,7 @@ export function CartPanel({
   preview,
   budget,
   address,
+  loading,
 }: {
   token: string
   cart: Cart | null
@@ -28,6 +29,7 @@ export function CartPanel({
   preview: PreviewStatus
   budget: number | null
   address?: string
+  loading?: boolean
 }) {
   const [clearing, setClearing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -38,7 +40,13 @@ export function CartPanel({
   // SSE event), not a client-side >2000 guess -- the real >Rs 2000 threshold and
   // its enforcement live only in services/orders.py.
   const highValue = fresh && preview.highValueAckNeeded
-  const remaining = budget != null ? budget - total : null
+  // The cart's own max_total (set by a request this round, e.g. "under 200") is a
+  // tighten-only override of the profile default (CLAUDE.md #4) -- never the other
+  // way round, so it always wins when present (section 2.6 of the Dec 2026 audit:
+  // a 500-profile/200-request/150-spent cart must show 50 remaining, not 350).
+  const activeBudget = cart?.max_total ?? budget
+  const remaining = activeBudget != null ? activeBudget - total : null
+  const requestNarrowedBudget = cart?.max_total != null && cart.max_total !== budget
 
   async function handleClear() {
     setClearing(true)
@@ -66,7 +74,12 @@ export function CartPanel({
           </button>
         )}
       </div>
-      {items.length === 0 ? (
+      {loading ? (
+        <div className="space-y-2 animate-pulse" aria-label="Loading your cart">
+          <div className="h-3.5 w-2/3 rounded bg-neutral-200" />
+          <div className="h-3.5 w-1/2 rounded bg-neutral-200" />
+        </div>
+      ) : items.length === 0 ? (
         <p className="text-sm text-neutral-400">Empty. Ask Genie for something to eat.</p>
       ) : (
         <>
@@ -116,8 +129,17 @@ export function CartPanel({
             </div>
             {remaining != null && (
               <div className={'flex justify-between text-xs ' + (remaining < 0 ? 'text-red-600' : 'text-emerald-600')}>
-                <span>{remaining < 0 ? 'Over your budget by' : 'Remaining budget'}</span>
+                <span>
+                  {remaining < 0 ? 'Over budget by' : 'Remaining budget'}
+                  {requestNarrowedBudget && ` (this order: \u20b9${activeBudget})`}
+                </span>
                 <span>&#8377;{Math.abs(remaining)}</span>
+              </div>
+            )}
+            {requestNarrowedBudget && budget != null && (
+              <div className="flex justify-between text-[11px] text-neutral-400">
+                <span>Profile budget</span>
+                <span>&#8377;{budget}</span>
               </div>
             )}
           </div>

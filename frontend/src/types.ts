@@ -25,6 +25,11 @@ export interface Cart {
   restaurant_id: string | null
   restaurant_name: string | null
   eta_min: number | null
+  /** The request-specific budget/ETA constraint actually active on this cart
+   * (tighten-only), distinct from the user's own profile default -- null
+   * means no request this round narrowed it further than the profile. */
+  max_total: number | null
+  max_eta_min: number | null
 }
 
 /** Surfaced from the agent's own state (see backend AgentState) purely so the

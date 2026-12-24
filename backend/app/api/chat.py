@@ -140,7 +140,14 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
                     for m in out.get("messages", []):
                         if isinstance(m, ToolMessage):
                             content = m.content if isinstance(m.content, str) else json.dumps(m.content)
-                            await queue.put(_sse("tool_call_end", {"result": content[:500]}))
+                            # The frontend's ResultCards JSON.parse()s this to render structured
+                            # dish/menu cards -- truncating it here (an earlier, debugging-trace-only
+                            # "[:500]" cut) could sever it mid-object and silently break JSON.parse(),
+                            # making real cards disappear with no error (section 2.1 of the Dec 2026
+                            # audit). The full structured result travels over the wire; any length
+                            # limiting for a *display* trace is a frontend-only concern (ToolCallTrace
+                            # already renders its own collapsed summary, not this raw string).
+                            await queue.put(_sse("tool_call_end", {"result": content}))
         except Exception as exc:  # the stream has already started (200 + headers sent);
             logger.exception("agent turn failed")  # this is the only way to report it to the client
             # A friendly reply, not just the raw error event, so the user (and the

@@ -60,6 +60,10 @@ export function putProfile(token: string, body: ProfileFields): Promise<User> {
   return request('/api/profile', token, { method: 'PUT', body: JSON.stringify(body) })
 }
 
+export function getCart(token: string): Promise<Cart> {
+  return request('/api/cart', token)
+}
+
 export function clearCart(token: string): Promise<Cart> {
   return request('/api/cart/clear', token, { method: 'POST' })
 }
