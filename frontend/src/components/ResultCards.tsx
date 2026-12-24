@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { addCartItem } from '../api'
 import { DishIllustration } from '../lib/dishImages'
-import type { MenuResult, SearchDish, SearchRestaurantsResult, ToolCall } from '../types'
+import type { Cart, MenuResult, SearchDish, SearchRestaurantsResult, ToolCall } from '../types'
 
 function parseResult<T>(raw: string | undefined): T | null {
   if (!raw) return null
@@ -18,20 +19,41 @@ const VEG_DOT: Record<string, string> = {
   egg: 'bg-amber-500',
 }
 
+type AddState = 'idle' | 'pending' | 'added' | 'failed'
+
 function DishCard({
   dish,
   restaurantName,
   cuisine,
-  onAdd,
+  token,
+  onCartChange,
   busy,
 }: {
   dish: SearchDish
   restaurantName: string
   cuisine?: string
-  onAdd: (dish: SearchDish, restaurantName: string) => void
+  token: string
+  onCartChange: (cart: Cart) => void
   busy: boolean
 }) {
-  const [added, setAdded] = useState(false)
+  const [state, setState] = useState<AddState>('idle')
+
+  async function handleAdd() {
+    if (state === 'pending') return // no duplicate adds while one is in flight
+    setState('pending')
+    try {
+      // A direct, synchronous REST mutation (same services/cart.add_to_cart the
+      // agent's MCP tool calls) -- so the button only ever shows "Added" once
+      // the backend has actually confirmed it, never optimistically.
+      const cart = await addCartItem(token, { dish_id: dish.dish_id, quantity: 1 })
+      onCartChange(cart)
+      setState('added')
+    } catch {
+      setState('failed')
+    }
+  }
+
+  const label = state === 'pending' ? 'Adding\u2026' : state === 'added' ? 'Added' : state === 'failed' ? 'Try again' : 'Add to cart'
   return (
     <div className="overflow-hidden rounded-xl border border-neutral-200/70 bg-white shadow-sm transition-shadow hover:shadow-md">
       <DishIllustration dish={{ name: dish.name, cuisine }} className="h-24 w-full sm:h-28" />
@@ -63,14 +85,11 @@ function DishCard({
           </span>
         </div>
         <button
-          onClick={() => {
-            setAdded(true)
-            onAdd(dish, restaurantName)
-          }}
-          disabled={busy}
+          onClick={handleAdd}
+          disabled={busy || state === 'pending' || state === 'added'}
           className="mt-2 w-full rounded-lg bg-orange-600 py-1 text-xs font-medium text-white disabled:opacity-50"
         >
-          {added ? 'Added' : 'Add to cart'}
+          {label}
         </button>
       </div>
     </div>
@@ -110,26 +129,26 @@ function ConstraintChips({ constraints, city }: { constraints?: AppliedConstrain
  * call in a turn as structured cards, using only real catalog fields (see
  * backend/app/services/search.py) -- never an invented dish, price or
  * rating. The "photo" is a category illustration (lib/dishImages.tsx), not a
- * claim that this is an actual photo of the dish. "Add to cart" sends a
- * normal chat message through the existing agent/guard path -- no new
- * backend mutation endpoint, so every safety check still applies. */
+ * claim that this is an actual photo of the dish. "Add to cart" calls the
+ * direct POST /api/cart/item REST endpoint (same services/cart.add_to_cart
+ * the agent's MCP tool uses) instead of routing through the LLM agent --
+ * the dish_id and quantity are already known, so no tool-calling turn is
+ * needed, and the button can show a truthful pending/succeeded/failed state. */
 export function ResultCards({
   calls,
   city,
   busy,
-  onAdd,
+  token,
+  onCartChange,
 }: {
   calls: ToolCall[]
   city?: string
   busy: boolean
-  onAdd: (text: string) => void
+  token: string
+  onCartChange: (cart: Cart) => void
 }) {
   const last = [...calls].reverse().find((c) => c.name === 'search_restaurants' || c.name === 'get_menu')
   if (!last?.result) return null
-
-  function addDish(dish: SearchDish, restaurantName: string) {
-    onAdd(`add 1 ${dish.name} from ${restaurantName} to my cart`)
-  }
 
   if (last.name === 'search_restaurants') {
     const data = parseResult<SearchRestaurantsResult & { applied_constraints?: AppliedConstraints }>(last.result)
@@ -147,7 +166,8 @@ export function ResultCards({
               dish={dish}
               restaurantName={restaurantName}
               cuisine={cuisine}
-              onAdd={addDish}
+              token={token}
+              onCartChange={onCartChange}
               busy={busy}
             />
           ))}
@@ -167,7 +187,8 @@ export function ResultCards({
           dish={it}
           restaurantName={menu!.name}
           cuisine={menu!.cuisine}
-          onAdd={addDish}
+          token={token}
+          onCartChange={onCartChange}
           busy={busy}
         />
       ))}

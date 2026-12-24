@@ -398,7 +398,7 @@ export function ChatScreen({
                       </div>
                     )}
                     {m.role === 'assistant' && (
-                      <ResultCards calls={m.toolCalls} city={user.city} busy={busy} onAdd={send} />
+                      <ResultCards calls={m.toolCalls} city={user.city} busy={busy} token={token} onCartChange={setCart} />
                     )}
                     {m.role === 'assistant' && <ToolCallTrace calls={m.toolCalls} />}
                   </div>

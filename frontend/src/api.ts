@@ -64,6 +64,13 @@ export function getCart(token: string): Promise<Cart> {
   return request('/api/cart', token)
 }
 
+export function addCartItem(
+  token: string,
+  body: { dish_id: string; quantity?: number; operation?: 'add' | 'set' | 'remove' | 'swap'; replace_dish_id?: string },
+): Promise<Cart> {
+  return request('/api/cart/item', token, { method: 'POST', body: JSON.stringify(body) })
+}
+
 export function clearCart(token: string): Promise<Cart> {
   return request('/api/cart/clear', token, { method: 'POST' })
 }

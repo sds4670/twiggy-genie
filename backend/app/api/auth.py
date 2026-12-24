@@ -117,7 +117,7 @@ def eval_token(body: EvalProfile, request: Request, db: Session = Depends(get_db
     ip = request.client.host if request.client else "?"
     if not _eval_limiter.allow(ip):
         raise HTTPException(429, "Too many requests")
-    u = User(email=f"eval-{uuid.uuid4().hex}@eval.invalid", password_hash=None, name="eval",
+    u = User(email=f"eval-{uuid.uuid4().hex}@eval.invalid", password_hash=None, name="Guest",
              city=body.city, address=body.address, diet=body.diet, allergens=body.allergens,
              default_budget=body.budget, is_eval=True)
     db.add(u)

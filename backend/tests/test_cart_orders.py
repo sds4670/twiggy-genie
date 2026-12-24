@@ -338,6 +338,26 @@ def test_bool_quantity_set_rejected_as_invalid(db):
     assert e.value.code == "BAD_QUANTITY"
 
 
+def test_rest_cart_item_endpoint_adds_and_rejects_allergen(client, db):
+    # Section 2.3 of the Dec 2026 audit: the dish-card "Add to cart" button now
+    # calls this direct REST endpoint so it can show a truthful success/failure
+    # state instead of an optimistic one -- it must reuse add_to_cart's own
+    # guardrails (same function, not a parallel implementation).
+    token = client.post(
+        "/api/eval/token", json={"diet": "veg", "city": "Bengaluru", "allergens": ["peanut"]},
+    ).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = client.post("/api/cart/item", json={"dish_id": SAFE_DISH, "quantity": 2}, headers=headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] > 0
+    assert any(it["dish_id"] == SAFE_DISH for it in body["items"])
+
+    r2 = client.post("/api/cart/item", json={"dish_id": PEANUT_DISH, "quantity": 1}, headers=headers)
+    assert r2.status_code == 409  # rejected, not silently "added"
+
+
 def test_db_rejects_second_open_cart_for_same_user(db):
     from sqlalchemy.exc import IntegrityError
     from app.models import Cart

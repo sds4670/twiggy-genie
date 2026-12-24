@@ -50,7 +50,15 @@ export function OrderTracking({
             prevStatusRef.current = next.status
           } else if (ev.event === 'error') {
             setOrder(null)
-            setError((ev.data.message as string) ?? 'No orders yet')
+            // ORDER_NOT_FOUND is the shared, generic service-level code for both
+            // "never placed an order" and a bad/foreign order id (services/orders.py
+            // never distinguishes those, to avoid leaking cross-user existence) --
+            // only the friendlier wording is a frontend concern, not the contract.
+            setError(
+              ev.data.code === 'ORDER_NOT_FOUND'
+                ? "You haven't placed an order yet."
+                : (ev.data.message as string) ?? 'No orders yet',
+            )
             prevStatusRef.current = null
           }
         }
