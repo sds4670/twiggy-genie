@@ -45,6 +45,15 @@ flowchart TB
   crash; in-flight requests are lost.
 - **Source**: `backend/app/main.py` wires the three routers plus the MCP route
   into one `FastAPI` app.
+- **Dec 2026 update**: the REST surface now also covers `search_restaurants`
+  and `get_menu` (`GET /api/restaurants/search`, `GET /api/restaurants/{id}/menu`)
+  and `preview_order`/`place_order` (`POST /api/orders/preview`,
+  `POST /api/orders/confirm`), so every one of the 8 MCP tools now has a thin
+  REST equivalent calling the identical `services/` function — a structured UI
+  control (filter dropdown, quantity stepper, checkout button) never needs an
+  LLM turn just to call a tool it already knows the arguments for. See
+  `backend/tests/test_rest_mcp_parity.py` for the proof these two adapters
+  enforce identical guardrails.
 
 ---
 
@@ -500,7 +509,16 @@ flowchart TB
   trusting its own read.
 - **Failure mode**: under SQLite (tests), `.with_for_update()` is a harmless
   no-op — SQLite's own whole-database write lock serializes writes anyway; the
-  row-lock behavior is only meaningfully exercised under Postgres.
+  row-lock behavior is only meaningfully exercised under Postgres. A genuine
+  multi-thread concurrency test was attempted in the Dec 2026 sprint and
+  removed after it crashed the test harness itself: `conftest.py`'s
+  `StaticPool` hands every session the *same single* SQLite connection, so
+  real parallel threads corrupt that one shared connection rather than
+  exercising row locks the way separate Postgres connections would. This
+  guarantee is implemented and structurally reasoned about here, but not
+  independently verified under genuine concurrent load in this repo's test
+  suite — that would require a real multi-connection Postgres test or a live
+  staging load test.
 - **Source**: `backend/app/services/orders.py::place_order`,
   `backend/app/services/cart.py::get_or_create_cart`, the `UNIQUE` columns on
   `Order` in `backend/app/models.py`.

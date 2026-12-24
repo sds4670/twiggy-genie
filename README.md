@@ -9,7 +9,7 @@ a human first seeing a real price and saying yes. Built for India AI Open, Round
 [![Agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraph/)
 [![MCP](https://img.shields.io/badge/MCP-8%20tools-blue)](https://modelcontextprotocol.io/)
 [![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20TS-61DAFB)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/backend%20tests-123%20passing-success)](#testing-and-evaluation)
+[![Tests](https://img.shields.io/badge/backend%20tests-144%20passing-success)](#testing-and-evaluation)
 [![Deployed](https://img.shields.io/badge/deployed-Render-46E3B7)](#deployment)
 
 ---
@@ -454,15 +454,48 @@ Point any MCP client (Claude Desktop, Cursor, the MCP Inspector) at
 the exact same `services/` code Genie uses — there's no "lite" version for
 external clients.
 
+### REST adapters for structured UI actions (no LLM turn needed)
+
+For a frontend control that already knows exactly what it wants (a filter
+dropdown, a quantity stepper, a "Review order" button), round-tripping through
+the chat agent just to call a tool is unnecessary latency and an unnecessary
+LLM-quota dependency. These endpoints are thin wrappers calling the *exact same*
+`services/*.py` functions the MCP tools above call — no duplicated business
+logic, no weakened guardrails, same confirmation requirement enforced for
+checkout:
+
+| Endpoint | Calls the same service as |
+|---|---|
+| `GET /api/restaurants/search` | `search_restaurants` |
+| `GET /api/restaurants/{id}/menu` | `get_menu` |
+| `POST /api/cart/item` | `add_to_cart` |
+| `GET /api/cart` | `view_cart` |
+| `POST /api/cart/clear` | clears the cart |
+| `POST /api/orders/preview` | `preview_order` |
+| `POST /api/orders/confirm` | `place_order` |
+| `GET /api/orders/track` | `track_order` |
+| `POST /api/orders/{id}/cancel` | `cancel_order` |
+
+`backend/tests/test_rest_mcp_parity.py` proves these endpoints can't bypass the
+preview → confirmation → placement requirement, and enforce the same
+allergen/diet/budget/availability/ownership/expiration/reuse/price-change rules
+as the MCP path for all 11 scenarios audited in the Dec 2026 sprint.
+
 ---
 
 ## 12. Testing and evaluation
 
-**Unit/integration tests**: 123 passing (`backend/tests/`), covering constraint
+**Unit/integration tests**: 144 passing (`backend/tests/`), covering constraint
 validation, cart concurrency, confirmation lifecycle (reuse, expiry, wrong user,
 forged id, stale cart, price change), cross-city/closed-restaurant rejection
 (including re-validation at placement if a restaurant closes *after* add-to-cart),
-per-user data isolation, the LangGraph guard, and LLM-error classification.
+per-user data isolation, the LangGraph guard, and LLM-error classification. A
+dedicated `test_rest_mcp_parity.py` re-drives the same 11 security scenarios
+through the REST surface only, to prove the REST adapters enforce identical
+constraints and can't bypass the confirmation requirement, and
+`test_cart_genie_sync.py` proves cart state is a single source of truth across
+REST and Genie's MCP tools (both use a real MCP protocol session, same
+mechanism the agent itself uses over a socket).
 
 **Agent evaluation** (`evals/run.py`): drives the live agent over real SSE for 40
 official intents + 8 adversarial cases, verifying outcomes via separate scripted
@@ -572,6 +605,10 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Quota-aware error classification (daily quota vs. rate limit vs. auth error) | Done |
 | MCP tool-schema caching | Done |
 | Frontend (chat, markdown, result cards, tool-call trace, cart, tracking, voice in+out) | Done |
+| Dish photography (46 dish photos + cuisine/diet fallbacks, openly-licensed, attribution page) | Done — manually spot-checked 11/46 dishes + 2 fallbacks; one watermarked photo found and replaced |
+| Structured browse panel (cuisine/budget/rating/spice/ETA filters, no chat turn needed) | Done — `DiscoverPanel.tsx` + `GET /api/restaurants/search` |
+| Show-4-then-"show more" dish pagination | Done |
+| REST preview/confirm checkout endpoints | Done — `POST /api/orders/preview`, `POST /api/orders/confirm`; not yet wired into the checkout UI, which still uses the chat path |
 | Deterministic language resolution (English/Hindi/Hinglish) | Done — `agent/language.py`, live-verified (English-with-Indian-names stays English, Devanagari resolves Hindi, Hinglish confirmation resolves Hinglish) |
 | Time-of-day (IST) meal-slot recommendation ranking | Done — additive-only boost, structurally cannot override a hard constraint |
 | Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, harness — best measured run: 0.974 assertion / 0.825 task completion (FINAL_REPORT.md 5a, 23 Dec code). `evals/results.json` reflects an even earlier run; no complete run exists yet against this session's changes (Groq's 10/min + 100/day free-tier cap is the live bottleneck with Gemini's key broken — FINAL_REPORT.md 5b) |
@@ -580,7 +617,8 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Preference memory from past orders | Done — `GET /api/preferences`, re-verified against a real order 24 Dec |
 | Reorder a past order with fresh validation | Done — `POST /api/orders/{id}/reorder`, re-verified against a real order 24 Dec |
 | Text-to-speech + speech-to-text with locale/rate/permission handling | Done (code-complete) — no browser-automation tool available to click-test actual audio |
-| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, all 3 checks green for commit `794b17b` |
+| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, all 3 checks green for commit `7fbee7b` |
+| Fresh Linux eval re-run (40 intents + 8 adversarial) | **Blocked** — `.github/workflows/eval.yml` requires a `workflow_dispatch` trigger, which needs authenticated `gh`/GitHub access this environment doesn't have; the user has authorized the run but must trigger it themselves (or supply credentials). The historical 82.5% task-completion / 97.4% assertion baseline (FINAL_REPORT.md §5a) is preserved and not overwritten by this gap. |
 
 ---
 
