@@ -265,6 +265,27 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   `FINAL_REPORT.md` updated with today's findings in both directions (Gemini fixed,
   new eval blocker identified).
 
+- [x] T19 Final customer-experience/reliability sprint + submission audit (24-25
+  Dec). Phase 1/2: show-more dish pagination, `DiscoverPanel.tsx` filterable browse
+  panel, REST adapters for restaurant search/menu/cart-item/preview/confirm (every
+  one of the 8 MCP tools now has a REST equivalent calling the identical
+  `services/*` function). Manual spot-check of dish photos found and fixed one
+  watermarked sourced image (`gulab-jamun.webp`). Added `test_rest_mcp_parity.py`
+  (11 security scenarios re-driven through REST only) and `test_cart_genie_sync.py`
+  (real MCP-protocol proof of one shared cart state) -- 144 backend tests passing.
+  **Corrected a misdiagnosis from T18**: triggering the real `eval.yml` workflow on
+  GitHub Actions (Linux) reproduced the identical "Windows-specific anyio bug"
+  failure from T18, disproving that theory outright. Root-caused instead to
+  `evals/run.py`'s scripted MCP verification calls ignoring the script's own
+  `--base-url` argument (they read `app/agent/mcp_client.py`'s process-level
+  `settings.agent_mcp_url`, defaulting to `http://127.0.0.1:8000/mcp`) -- fixed
+  with one `dataclasses.replace` call in `main()`, verified with a passing local
+  smoke test against the live backend (real Gemini reply, correct tool sequence).
+  This also means the historical 82.5%/97.4% baseline numbers were never produced
+  by this CI workflow at all (it could never have completed a run before this
+  fix) -- they came from earlier local/manual runs against a locally-running
+  backend, where the mismatched default happened not to matter.
+
 ## Schedule
 | Day | Goal |
 |---|---|

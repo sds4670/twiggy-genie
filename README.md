@@ -537,13 +537,23 @@ FINAL_REPORT.md 5b) and language/voice/ordering-intent refinements were added.
 working immediately after (`llm_provider: "gemini"` on a real turn with a real
 tool call), removing the Groq capacity ceiling as the production bottleneck.
 Four further fresh-eval attempts were then made and all four failed at the
-same point — not Render, not Gemini/Groq capacity, but a reproducible,
-Windows-specific bug in the `mcp` SDK's anyio-based client that only this
-particular dev machine triggers (confirmed via 8 isolated repro scripts; the
-live backend's own tool calls, run continuously on Linux, are unaffected —
-see FINAL_REPORT.md 5b for the full repro). **No fabricated numbers are
-reported at any point** — every aborted/incomplete attempt was discarded, not
-written, and this gap is disclosed rather than hidden (FINAL_REPORT.md 5b/9).
+same point; at the time this was attributed to a Windows-specific `mcp` SDK
+anyio bug (8 isolated repro scripts seemed to confirm it). **Correction, Dec
+2026**: that diagnosis was wrong. Triggering the actual GitHub Actions
+`eval.yml` workflow on Linux CI reproduced the identical failure, which
+disproves the Windows theory outright. The real root cause: `evals/run.py`'s
+scripted MCP verification calls (`view_cart`, etc. — the ones that check real
+server state instead of trusting the model's own claim) go through
+`app/agent/mcp_client.py`, which reads its own process-level
+`settings.agent_mcp_url` (default `http://127.0.0.1:8000/mcp`) and completely
+ignored the harness's own `--base-url` argument — so on any machine or CI
+runner without something listening on localhost, every verification call
+failed immediately, regardless of OS. Fixed in `evals/run.py::main()` (one
+`dataclasses.replace` call pointing the harness's own MCP client at the real
+target); verified locally with a passing smoke test against the live backend.
+**No fabricated numbers are reported at any point** — every aborted/incomplete
+attempt was discarded, not written, and both the original gap and this
+correction are disclosed rather than hidden (FINAL_REPORT.md 5b/9).
 
 Two known dataset/catalog mismatches, not agent bugs: intent 5 asks for paneer
 biryani in Pune, which doesn't exist in the catalog (68 such dishes exist, only

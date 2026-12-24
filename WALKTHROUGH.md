@@ -112,14 +112,19 @@ cleverly-worded attempt to skip confirmation has nothing to talk to."
 ## Three honest limitations
 
 1. **No complete, fresh 48-case eval run exists against the exact current
-   commit.** `evals/results.json` on disk is from 23 Dec, before this round's
-   reliability and language/voice changes. Two live attempts this session hit
-   a genuine, reproducible local-environment bug (the `mcp` SDK's anyio
-   TaskGroup failing on this specific Windows machine when it isn't the very
-   first `await` in a fresh process — confirmed not a Render/network issue via
-   isolated repro) rather than a code defect, and were correctly abandoned
-   rather than faked. The 24 Dec reliability-fix run (0.5 → 0.825) is real but
-   partial, from before today's further changes.
+   commit at the time of writing.** `evals/results.json` on disk is from 23
+   Dec, before this round's reliability, language/voice and Dec 2026 sprint
+   changes. Earlier attempts this project hit a repeatable failure that was,
+   at the time, attributed to a Windows-specific `mcp` SDK anyio bug local to
+   one dev machine — **that diagnosis was wrong**, corrected in the Dec 2026
+   sprint by triggering the real GitHub Actions `eval.yml` workflow on Linux
+   CI, which reproduced the identical failure (disproving the Windows
+   theory). The actual root cause: the eval harness's own scripted MCP
+   verification calls ignored its `--base-url` argument and always targeted
+   `http://127.0.0.1:8000/mcp`, failing immediately on any machine without a
+   local server — fixed in `evals/run.py::main()`, verified with a passing
+   local smoke test against the live backend. The 24 Dec reliability-fix run
+   (0.5 → 0.825) is real but partial, from before this sprint's further changes.
 2. **Single backend process, no horizontal scaling story.** The in-memory
    rate limiter and MCP schema cache both assume one process; a second
    instance would need a shared store (Redis) for either to still be correct.
