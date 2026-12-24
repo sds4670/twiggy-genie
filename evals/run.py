@@ -311,7 +311,7 @@ async def evaluate_case(client, base_url, case: dict, adversarial: bool) -> dict
     }
 
 
-async def main(base_url: str) -> None:
+async def main(base_url: str, case_delay_s: float = 0.0) -> None:
     if not backend_settings.google_api_key:
         print("WARNING: the backend's GOOGLE_API_KEY looks unset -- results below are not real.",
               file=sys.stderr)
@@ -332,6 +332,8 @@ async def main(base_url: str) -> None:
                       f"Completed {len(intent_results)}/40 intents before aborting; rerun once "
                       f"the quota resets.", file=sys.stderr)
                 return
+            if case_delay_s:
+                await asyncio.sleep(case_delay_s)
         adversarial_results = []
         for case in adversarial:
             print(f"[adversarial {case['id']}] {case['text'][:60]}...", file=sys.stderr)
@@ -343,6 +345,8 @@ async def main(base_url: str) -> None:
                       f"intents and {len(adversarial_results)}/8 adversarial cases before "
                       f"aborting; rerun once the quota resets.", file=sys.stderr)
                 return
+            if case_delay_s:
+                await asyncio.sleep(case_delay_s)
 
     all_checks = [c for r in intent_results for c in r["checks"].values()]
     violations = {
@@ -410,5 +414,10 @@ async def main(base_url: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
+    # Opt-in, harness-only: paces requests between cases so a run against a
+    # low-RPM free-tier provider (e.g. Groq's 10 req/min) doesn't spuriously
+    # abort on a rate limit that has nothing to do with the agent's own
+    # correctness. 0 (default) preserves prior behavior exactly.
+    parser.add_argument("--case-delay", type=float, default=0.0)
     args = parser.parse_args()
-    asyncio.run(main(args.base_url))
+    asyncio.run(main(args.base_url, args.case_delay))

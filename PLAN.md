@@ -201,6 +201,43 @@ Today: 21 Dec. Submit by 27 Dec 11:59 PM IST, target done 26 Dec. Tick boxes as 
   FINAL_REPORT.md section 5a has the genuine 0.825 numbers from that run's own
   preserved log. See FINAL_REPORT.md 5a for the full failure-analysis table.
 
+- [x] T16 Live production outage fix + language/voice/intent refinements (24 Dec, same
+  day, from a report that the live chatbot had stopped answering). Live `curl` against
+  `/api/chat` showed the real cause was Gemini's `GOOGLE_API_KEY` going invalid
+  (401/400 "API key not valid"), not quota exhaustion as reported -- `is_failover_eligible`
+  reversed its exclusion of auth/config errors (and of a rate limit after retries are
+  exhausted) since a second, independently-credentialed provider is unaffected by
+  either; verified with a deliberately-invalid local Gemini key + a real Groq key, then
+  re-verified live in production after `GROQ_API_KEY` was added to Render
+  (`llm_provider: "groq"` on real chat + tool calls). Also this same session:
+  `agent/language.py` (deterministic English/Hindi/Hinglish resolution from grammar
+  markers only, never dish/city/restaurant nouns; explicit switching; persisted per
+  conversation), voice UX (locale-aware recognition/synthesis, permission/unsupported
+  messaging, rate/stop/replay, persisted prefs), a browsing-vs-explicit-ordering system
+  prompt split, an additive-only IST time-of-day ranking boost in `search.py`, and
+  `provider_status()` for safe (no-credential) reliability visibility. 123 backend
+  tests pass; frontend `tsc`/`oxlint` clean.
+
+- [x] T17 Final submission validation audit (24 Dec, same day). Independently tested
+  the live MCP server with a standalone `mcp` SDK client (exact 8 tools, a real tool
+  call, auth rejection for a missing token); full git-history credential scan (zero
+  real matches); live-verified language resolution (English-with-Indian-names stays
+  English, Devanagari resolves Hindi, mid-conversation Hinglish resolves correctly) and
+  the browsing-vs-ordering split; ran one real, full order flow live (search -> add ->
+  preview -> confirm -> place -> track -> SSE stream -> reorder -> cancel ->
+  preferences), confirming every bonus feature in production, not just in code.
+  Attempted a fresh 48-case eval against commit `794b17b`; found, live, a real
+  operational constraint rather than a code bug: with Gemini's key still broken, 100%
+  of production traffic rides Groq's free tier, which caps at 10 requests/minute AND
+  100 requests/day -- confirmed by exhausting both limits during the attempt itself.
+  Added `evals/run.py --case-delay` (opt-in, default 0) to pace a run against a
+  low-RPM provider; still could not complete a full run today without risking the only
+  working provider's remaining daily budget, so none was forced -- reported as an
+  honest, disclosed gap in FINAL_REPORT.md 5b/9 instead. `README.md`/`ARCHITECTURE.md`/
+  `AI_USAGE.md`/`FINAL_REPORT.md` all updated with today's real findings; the single
+  most important remaining action before submission is fixing Gemini's live key, which
+  removes the Groq ceiling entirely and allows a true fresh eval run.
+
 ## Schedule
 | Day | Goal |
 |---|---|

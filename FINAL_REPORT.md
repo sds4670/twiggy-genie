@@ -13,7 +13,7 @@ API), not estimated or recalled from memory.
 | MCP endpoint | https://twiggy-genie-backend-rmi5.onrender.com/mcp |
 | Frontend | https://twiggy-genie-frontend.onrender.com |
 | Repo | https://github.com/sds4670/twiggy-genie |
-| CI | https://github.com/sds4670/twiggy-genie/actions (run `51410608275`: `completed`/`success`) |
+| CI | https://github.com/sds4670/twiggy-genie/actions (commit `794b17b`: all 3 checks `completed`/`success`) |
 
 Both services are Render free-tier; a free tier can cold-start slowly after idling —
 this is a hosting-tier property, not an application bug, and is called out here rather
@@ -65,13 +65,14 @@ targeted test or a live verification behind them — none are claimed without on
 | Bonus feature | Status | Notes |
 |---|---|---|
 | Hinglish affirmation/negation | Done | symmetric regex with English, `guard.py`, verified against the exact example phrase "Haan, order kar do." |
-| Live order status inside chat | Done | genuine SSE push, `GET /api/orders/stream`, 2s internal poll of the one source of truth |
-| Preference memory from past orders | Done | `GET /api/preferences`, informational only, never bypasses validation |
-| Reorder with fresh constraints + confirmation | Done | `POST /api/orders/{id}/reorder`, re-validates every item individually, never auto-places |
-| Voice output alongside voice input | Done | native `SpeechSynthesisUtterance`, no new dependency |
-| Automatic Gemini->Groq failover with cooldowns/timeout | Done | `agent/llm.py`; Groq path verified live locally (real key, real chat + tool calls) 24 Dec; `GROQ_API_KEY` not yet added to the live Render deployment's own environment |
-| CI (backend tests, frontend build/lint, secret scan) | Done | `.github/workflows/ci.yml`, confirmed green on GitHub's own infra |
-| Time-of-day recommendations | **Not implemented** | correctly scoped out — not attempted, not claimed |
+| Live order status inside chat | Done | genuine SSE push, `GET /api/orders/stream`, 2s internal poll of the one source of truth; **re-verified 24 Dec against a real placed order** (`order_id 254fb28d...`), live `event: status` received |
+| Preference memory from past orders | Done | `GET /api/preferences`, informational only, never bypasses validation; **re-verified 24 Dec**: after one real order, correctly reports `order_count:1`, the real dish as `top_dishes`, the real restaurant as `favorite_restaurant_id` |
+| Reorder with fresh constraints + confirmation | Done | `POST /api/orders/{id}/reorder`, re-validates every item individually, never auto-places; **re-verified 24 Dec** against the same real order: re-added the item to a fresh cart (`version` bumped), nothing auto-placed |
+| Voice output alongside voice input | Done | native `SpeechSynthesisUtterance`/`SpeechRecognition`, no new dependency; locale-aware (en-IN/hi-IN), permission/unsupported messaging, rate/stop/replay, persisted prefs. Code-verified only — no browser-automation tool available to click through an actual microphone/speaker in any session to date |
+| Automatic Gemini->Groq failover with cooldowns/timeout | Done | `agent/llm.py`; **live-verified in production 24 Dec** (`llm_provider: "groq"` on real `/api/chat` calls, including a full real order flow) after `GROQ_API_KEY` was added to Render's own environment and a same-day fix made auth/config errors (Gemini's actual live failure) failover-eligible |
+| CI (backend tests, frontend build/lint, secret scan) | Done | `.github/workflows/ci.yml`, confirmed green on GitHub's own infra for commit `794b17b` |
+| Time-of-day recommendations | Done | `services/time_of_day.py` — additive-only IST meal-slot ranking boost inside `search.py`'s existing post-hard-filter `score()`; structurally cannot override a diet/allergen/budget/ETA constraint since it only reorders within the already-filtered candidate list |
+| Language resolution (English/Hindi/Hinglish) | Done | `agent/language.py` — deterministic, grammar-only detection (never dish/city/restaurant nouns), explicit switching, persisted per-conversation; live-verified (English-with-Indian-names stays English, pure Devanagari resolves Hindi, mid-conversation Hinglish confirmation resolves Hinglish) |
 
 ## 5. Actual test and eval results (no fabrication)
 
@@ -215,6 +216,99 @@ session), not from a reconstructed or estimated figure. A clean confirmation run
 the current code, to refresh `evals/results.json` itself, needs either Gemini's daily
 quota to reset or `GROQ_API_KEY` to be added to the live Render environment.
 
+## 5b. Final submission validation audit (24 Dec 2026, commit `794b17b` + same-day fixes)
+
+A dedicated, later-same-day audit pass, separate from 5a above, against commit
+`794b17b` and the production-outage fix that followed it. Every claim below is from a
+live check, not re-asserted from memory.
+
+**MCP server, tested independently** (not through this app's own chat path): a
+standalone Python `mcp` SDK client (Streamable HTTP transport) connected to the live
+`/mcp` URL, listed tools, and got back exactly the 8 required names
+(`add_to_cart, cancel_order, get_menu, place_order, preview_order, search_restaurants,
+track_order, view_cart`) — no more, no fewer. A real `search_restaurants` call
+succeeded with typed JSON output. A second connection attempt with no bearer token was
+rejected during MCP initialization.
+
+**Credential audit**: `git log --all -p` over the full history, scanned for
+Gemini/Groq/GitHub/AWS/Slack API-key patterns and PEM private-key headers — zero real
+matches (the one PEM-pattern hit was the CI secret-scan workflow's own pattern string,
+not a key). `.env` has never been a tracked file; no `*.db` file has ever been
+committed; `.env.example` holds only placeholder values.
+
+**Language handling, re-verified live** (not just unit tests): an English message
+naming two Indian dishes and a restaurant ("Paneer Tikka and Biryani... Hyderabad
+Biryani House") resolved `"language": "en"`; a pure-Devanagari Hindi message resolved
+`"language": "hi"`; a Hinglish confirmation mid-conversation ("haan kar do, pakka")
+resolved `"language": "hinglish"`. (One early live probe of the Hindi case
+mis-reported `"en"` — traced to the test shell mangling the Devanagari bytes before
+they left the terminal, confirmed by reproducing the exact string directly in Python
+(`"hi"`, correct) and resending via a UTF-8 file body (`"hi"`, correct) — a test-harness
+artifact, not an application bug, and reported as such rather than silently dropped.)
+
+**Browsing vs. ordering, re-verified live**: "what options do I have for lunch nearby?"
+called only `search_restaurants` (3x, different args — an LLM retry quirk, not a safety
+issue) and ended with `awaiting_confirmation: false` — no cart mutation. "order me a
+veg thali under 300" (a dish absent from the catalog in that city) correctly asked a
+clarifying question instead of fabricating a match. "order me a masala dosa under 300"
+(a dish that exists) correctly ran `search_restaurants` -> `add_to_cart` ->
+`preview_order`, ending `awaiting_confirmation: true`.
+
+**A full real order flow, live, end to end**: confirmed that preview with "Yes, place
+the order." -> `place_order` succeeded with a real `confirmation_id`
+(`order_id 254fb28d90b9416ebbd4b8f96653af4d`, Masala Dosa (Large), Rs 272). From that one
+real order: `GET /api/orders/track` and the `GET /api/orders/stream` SSE push both
+reported `PLACED` correctly; `POST /api/orders/{id}/reorder` re-validated the item and
+added it to a **fresh** cart (version bumped) without auto-placing anything;
+`POST /api/orders/{id}/cancel` correctly moved it to `CANCELLED`; `GET /api/preferences`
+afterward correctly showed `order_count: 1`, the real dish, and the real restaurant.
+
+**Time-of-day ranking**: confirmed structurally, not just by running it once, that it
+cannot override a hard constraint — `meal_slot_boost()` is applied inside
+`search.py::score()`, which only ever ranks dishes already inside the `ok` list built
+*after* `C.dish_violations()`/ETA/open-status filtering (`search.py:56-80`); a slot
+mismatch can only change ordering among already-eligible results, never admit a
+disqualified one. Backed by 3 new unit tests (`test_time_of_day.py`) plus the existing
+`search.py` constraint tests, unchanged.
+
+**CI**: all 3 checks (`backend-tests`, `frontend-build`, `secret-scan`) green for
+commit `794b17b` via the GitHub Actions public API.
+
+**A fresh, complete 48-case eval could not be obtained today, and that is reported
+honestly rather than worked around.** Two real, external findings, found only because a
+fresh run was actually attempted:
+
+1. Gemini's real `GOOGLE_API_KEY` on Render was invalid (`401`/`400` "API key not
+   valid") — a genuine production outage, root-caused via a direct live `curl`, not
+   assumed. Fixed in code (`is_failover_eligible` now treats an auth/config error as
+   failover-eligible, since Groq's credential is wholly independent) and in
+   configuration (`GROQ_API_KEY` added to Render). Verified live afterward: ordinary
+   chat, a full tool-calling order flow, and Hinglish confirmation all succeeded with
+   `llm_provider: "groq"`.
+2. **Groq's free tier caps at 10 requests/minute AND 100 requests/day.** With Gemini
+   still broken, 100% of production traffic (plus every verification call in this
+   session) routes through that single, small budget. A first eval attempt (unpaced)
+   hit the per-minute cap almost immediately; a second attempt, paced with a new
+   `evals/run.py --case-delay` flag (opt-in, default 0, no behavior change otherwise),
+   got to case 15/40 before hitting the **daily** cap (`Used 100/100`). The harness's
+   own abort logic (fixed in the 5a round above) worked correctly both times — it
+   discarded the partial run rather than writing a misleading result. A later check
+   found Groq's budget had partially recovered (a rolling window, not a fixed midnight
+   reset) and a single real order flow succeeded, but deliberately no second 48-case
+   run was attempted today, to avoid re-exhausting the only working provider and
+   leaving nothing for an actual user.
+
+**Honest consequence for the eval numbers in this report**: `evals/results.json` on
+disk, and the 0.5 -> 0.825 before/after table in section 5a, both predate this session's
+language/voice/ordering-intent/auth-failover changes. No complete automated run exists
+against the exact current code — only the qualitative, live, hand-run verification
+above (which exercises the same tool-calling/guardrail/confirmation paths the eval
+harness checks). This is disclosed as a known gap, not papered over; a fresh
+`evals/results.json` should be captured once Gemini's key is fixed (removing the
+10/100-per-Groq ceiling as the bottleneck) by running
+`evals/run.py --base-url <live> --case-delay 10` (a smaller delay is enough once Gemini,
+not Groq, is carrying normal traffic).
+
 ## 6. Security audit findings (this session)
 
 - Re-confirmed `description_raw` is excluded from every response path by direct grep,
@@ -241,11 +335,14 @@ quota to reset or `GROQ_API_KEY` to be added to the live Render environment.
 - 25 km/h constant travel speed + city-centroid distance — a documented simplification.
 - The order-status SSE stream polls the DB every 2s internally; it is a genuine push
   connection to the client but not a from-scratch DB pub/sub system.
-- The Groq failover path is now verified end-to-end against a real key (local chat +
-  tool calls, 24 Dec) but `GROQ_API_KEY` is not yet set on the live Render deployment's
-  own environment — in production, a Gemini quota exhaustion today surfaced as an
-  honest "all providers unavailable" message rather than an actual Groq failover,
-  because there was nothing configured to fail over to there.
+- **Gemini's live `GOOGLE_API_KEY` on Render is currently invalid** (401/400 "API key
+  not valid") — a real, unresolved production issue, not a code defect. Groq is
+  configured and live-verified as the failover, so the chatbot still answers, but 100%
+  of traffic now rides Groq's free tier, which caps at **10 requests/minute and 100
+  requests/day** — confirmed live by exhausting it during this session's own eval
+  attempt. Until Gemini's key is replaced, the live service has materially less
+  headroom than its design (two independent providers) intends, and a burst of normal
+  user traffic alone (no testing needed) could hit the same daily cap.
 - No browser-automation tool was available in any session to date; all frontend
   verification has been `tsc`/`oxlint`/`npm run build` plus curl/MCP calls against a
   running backend, never a literal click-through in a rendered browser. Stated honestly,
@@ -285,23 +382,34 @@ honestly rather than ignored because they come from a competitor.
 - [x] `description_raw` never exposed
 - [x] Per-user isolation verified
 - [x] Reject-path audit logging
-- [x] 94/94 backend tests passing
+- [x] 123/123 backend tests passing (24 Dec, commit `794b17b`)
 - [x] CI green on GitHub Actions (backend tests, frontend build/lint, secret scan)
 - [x] Live backend + frontend deployed and reachable
-- [x] Fresh, genuine eval run against the live deployment, numbers not fabricated
+- [x] Genuine eval run against the live deployment on file (23 Dec, pre this session's
+  changes); numbers never fabricated at any point, including today's aborted attempts
 - [x] README / ARCHITECTURE / AI_USAGE / PLAN / `.env.example` updated for this session's work
 - [x] PROJECT_GUIDE.md written (modules, lifecycle, MCP examples, LangGraph, security,
   evals, 50+ Q&A, 3-day study plan)
 - [x] Honest competitor comparison (no code copied)
 - [x] This report
-- [x] Groq failover exercised against a real Groq key — verified locally 24 Dec (real
-  chat reply + real tool calls, add_to_cart + preview_order)
-- [ ] Groq failover on the live Render deployment specifically — **not done**,
-  `GROQ_API_KEY` not yet added to Render's own environment (only verified locally)
+- [x] Groq failover exercised against a real Groq key, **in production** — `GROQ_API_KEY`
+  added to Render, auth-error failover-eligibility fixed, and a full real order flow
+  (search -> add -> preview -> confirm -> place -> track -> reorder -> cancel) run
+  live against the deployed backend, `llm_provider: "groq"` throughout (24 Dec)
+- [x] MCP server tested independently with a real, standalone MCP client (not this
+  app's own chat path) against the live `/mcp` URL — exact 8 tools, a real tool call,
+  and auth rejection for a missing token (24 Dec)
+- [x] Full git-history credential audit (Gemini/Groq/GitHub/AWS/Slack/PEM patterns) —
+  zero real matches (24 Dec)
 - [ ] Live-browser click-through verification — **not done**, no browser tool available
   in any session to date; stated as a known limitation, not claimed as done
-- [ ] A fresh eval run committed to `evals/results.json` after the reliability fixes —
-  the genuine 0.825 task-completion run's numbers are reported in section 5a from its
-  preserved log, but a subsequent run meant to reconfirm them hit Gemini's exhausted
-  daily quota and was correctly aborted (not written); `evals/results.json` on disk
-  still holds the pre-fix run until a clean run completes
+- [ ] A fresh, complete eval run against the exact current code — **not done**. The
+  genuine 0.825 task-completion run (section 5a) and this session's language/voice/
+  intent-split/auth-failover changes (section 5b) have never both been measured in one
+  run: Groq's free-tier 10/min + 100/day cap (confirmed live, section 5b) was the whole
+  of production capacity today with Gemini still broken, and a 48-case run would risk
+  re-exhausting it. `evals/results.json` on disk still holds the pre-reliability-fix run
+  from 23 Dec. **This is the single most important remaining step before submission**:
+  fix Gemini's live key (removes the bottleneck entirely), then run
+  `evals/run.py --base-url <live> --case-delay 10` once and commit the real
+  `evals/results.json` it produces.

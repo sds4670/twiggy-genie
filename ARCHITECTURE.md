@@ -584,43 +584,83 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    Call["agent_node calls llm.ainvoke(...)"]
-    Call --> Err{"raises?"}
-    Err -- no --> OK["reply used normally"]
-    Err -- yes --> Classify["classify_llm_error(exc)\n(llm.py)"]
-    Classify --> Daily["daily_quota:\n'requests per day' in the\nprovider's own error text"]
-    Classify --> Rate["rate_limited:\nany other 429/RESOURCE_EXHAUSTED"]
-    Classify --> Other["other"]
-    Daily --> MsgD["honest message:\n'won't recover by retrying'"]
-    Rate --> MsgR["honest message:\n'try again in a moment'"]
-    Other --> MsgO["generic fallback message"]
-    MsgD --> SSE["chat.py emits token + error SSE events\n(error.kind lets evals/run.py\ndistinguish and abort cleanly)"]
-    MsgR --> SSE
-    MsgO --> SSE
+    Call["agent_node: for provider in failover_candidates()"]
+    Call --> Try["asyncio.wait_for(llm.ainvoke(...), timeout)"]
+    Try -->|success| OK["clear_cooldown(provider); reply used"]
+    Try -->|TimeoutError| Cool1["mark_cooldown(provider); try next candidate"]
+    Try -->|other exception| Classify["classify_llm_error(exc)"]
+    Classify --> Daily["daily_quota"]
+    Classify --> Rate["rate_limited"]
+    Classify --> Auth["auth_error\n(401/403, or 'API key not valid'\nat any status code)"]
+    Classify --> Other["other\n(generic/malformed request)"]
+    Daily --> Elig["is_failover_eligible = True"]
+    Rate --> Elig
+    Auth --> Elig
+    Other --> NotElig["is_failover_eligible = False\n-> raise immediately, no failover"]
+    Elig --> Cool2["mark_cooldown(provider); try next candidate"]
+    Cool1 --> More{"more candidates?"}
+    Cool2 --> More
+    More -->|yes| Try
+    More -->|no| AllFailed["raise AllProvidersFailedError"]
 
-    Provider["build_llm() factory"]
-    Provider --> Gemini["ChatGoogleGenerativeAI\n(LLM_PROVIDER=gemini, default)"]
-    Provider --> Groq["ChatGroq\n(LLM_PROVIDER=groq)"]
+    Provider["build_llm(provider)"]
+    Provider --> Gemini["ChatGoogleGenerativeAI (default primary)"]
+    Provider --> Groq["ChatGroq (secondary, only if GROQ_API_KEY set)"]
 ```
 
-- **Why required**: Gemini's free tier caps at 500 requests/day — exhausted
-  live during this project's own eval runs. Retrying blindly against a
-  daily-cap error cannot succeed until the day's quota window rolls over, so
-  distinguishing it from a transient per-minute rate limit (which *can*
-  recover in seconds) changes what the honest, useful response is.
-- **Why one factory function**: `graph.py` only ever calls
-  `bind_tools()`/`ainvoke()` on whatever `build_llm()` returns — neither the
-  graph nor the guard know or care which provider is live, so swapping
-  providers via `LLM_PROVIDER` touches zero agent logic.
-- **Failure mode**: `LLM_MAX_RETRIES` is set to 2 (not the SDK's default of 6)
-  so a call doomed by a daily-quota cap fails fast instead of spending time on
-  retries that cannot succeed before `classify_llm_error` even runs.
-- **Source**: `backend/app/agent/llm.py` (`build_llm`, `classify_llm_error`),
-  `backend/app/api/chat.py` (wires the classification into the SSE error
-  event), `evals/run.py` (`ProviderQuotaExhausted`, aborts the run on
-  `daily_quota` instead of recording misleading results).
+- **Automatic failover, not a manual switch.** `LLM_PROVIDER=gemini` (default)
+  tries Gemini, then Groq if configured; `LLM_PROVIDER=groq` forces Groq only
+  (manual override, e.g. a standalone Groq-only eval run). `failover_candidates()`
+  deprioritizes — never hard-excludes — a provider currently in cooldown, so a
+  false-positive "both cooling down" state never leaves a turn with nothing to try.
+- **Cooldowns** (`mark_cooldown`/`clear_cooldown`/`in_cooldown`): a fixed 30 min
+  for `daily_quota` (a quota reset doesn't happen sooner), exponential backoff
+  with jitter for everything else, so the very next turn doesn't immediately
+  re-hammer a provider that just failed.
+- **Revised 24 Dec 2026, after a live production outage**: `is_failover_eligible`
+  originally excluded both a bare rate limit and any auth/config error from
+  failover. A live incident (Gemini's own `GOOGLE_API_KEY` going invalid —
+  `401`/`400` "API key not valid") showed that exclusion was too conservative for
+  two *independently credentialed* providers: Groq's credential is wholly
+  unaffected by Gemini's going bad. Both are now failover-eligible; the client's
+  own `LLM_MAX_RETRIES` (2) is exhausted before this logic even runs, so there is
+  nothing left to gain waiting on the same provider either way. Only a generic
+  malformed-request error (e.g. a bad `temperature` value, which would fail
+  identically on any provider) is still not eligible.
+- **A real operational constraint found live, same day**: with Gemini's key
+  broken, 100% of production traffic routes through Groq, whose free tier caps
+  at **10 requests/minute** — low enough that `evals/run.py`'s default
+  back-to-back case loop can exhaust it mid-run (a genuine `429` from Groq, not
+  an agent defect). `evals/run.py --case-delay <seconds>` (default 0, opt-in)
+  paces cases to stay under a low-RPM secondary provider for an honest full run;
+  it changes nothing about scoring or assertions.
+- **`GET /api/chat/provider_status`** (authenticated) reports each provider's
+  configured/cooldown/failure-streak state for ops visibility — never a
+  credential or the raw provider error text.
+- **Source**: `backend/app/agent/llm.py` (`classify_llm_error`,
+  `is_failover_eligible`, `failover_candidates`, cooldowns, `provider_status`),
+  `backend/app/agent/graph.py` (`agent_node`'s failover loop), `evals/run.py`
+  (`ProviderQuotaExhausted`, `--case-delay`).
 
 ---
+
+## 13a. Language resolution and voice (24 Dec 2026)
+
+`backend/app/agent/language.py` is pure, deterministic code — never prompt
+guesswork — that picks English/Hindi/Hinglish each turn: Devanagari script or a
+closed set of Hindi/Hinglish function words (never a dish/city/restaurant
+noun, so "Paneer Tikka from Hyderabad Biryani House" stays English), an
+explicit "switch to X" phrase, an explicit frontend picker, or the previous
+turn's language, in that priority order, defaulting to English with no
+history. The result is pinned with its own `SystemMessage` in `agent_node` and
+persisted on `AgentState.language` / `conversations.state_json`.
+
+Voice (`VoiceButton.tsx`, `lib/speak.ts`, `lib/voicePrefs.ts`) is browser-native
+only (`SpeechRecognition`/`SpeechSynthesis`, no new dependency): recognition
+and synthesis locale follow the resolved language, mic-permission-denied and
+unsupported-browser states surface inline, and voice/rate preferences persist
+in `localStorage`. Recognized speech only ever lands in the text input box —
+`preview_order`/confirmation is unchanged and cannot be bypassed by voice.
 
 ## 14. Deployment architecture
 

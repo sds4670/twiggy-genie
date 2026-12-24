@@ -9,7 +9,7 @@ a human first seeing a real price and saying yes. Built for India AI Open, Round
 [![Agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraph/)
 [![MCP](https://img.shields.io/badge/MCP-8%20tools-blue)](https://modelcontextprotocol.io/)
 [![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20TS-61DAFB)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/backend%20tests-59%20passing-success)](#testing-and-evaluation)
+[![Tests](https://img.shields.io/badge/backend%20tests-123%20passing-success)](#testing-and-evaluation)
 [![Deployed](https://img.shields.io/badge/deployed-Render-46E3B7)](#deployment)
 
 ---
@@ -458,7 +458,7 @@ external clients.
 
 ## 12. Testing and evaluation
 
-**Unit/integration tests**: 59 passing (`backend/tests/`), covering constraint
+**Unit/integration tests**: 123 passing (`backend/tests/`), covering constraint
 validation, cart concurrency, confirmation lifecycle (reuse, expiry, wrong user,
 forged id, stale cart, price change), cross-city/closed-restaurant rejection
 (including re-validation at placement if a restaurant closes *after* add-to-cart),
@@ -492,15 +492,21 @@ user with silent, empty replies on ambiguous intents — both fixed in `chat.py`
 A later review found and fixed cross-city ordering, ETA re-validation, a
 DB-level race on cart creation, and a high-value-ack loophole.
 
-**Current status (2026-12-23)**: a fresh run — to measure the new
-complete-task-success metric together with this round's security fixes
-(allergen validation, price-change detection, cart row-locking) — hit **Gemini's
-free-tier daily quota (500 requests/day)**, confirmed via a direct `curl`
-against `/api/chat` returning `429 RESOURCE_EXHAUSTED`. The harness now detects
-this from the backend's own error classification and **aborts instead of
-recording 48 misleading failures** (`ProviderQuotaExhausted` in
-`evals/run.py`). **No fabricated numbers are reported here** — the rerun is
-pending the quota reset or a Groq key.
+**Current status (2026-12-24)**: `evals/results.json` on disk still reflects the
+23 Dec pre-reliability-fix run above. A same-day reliability pass (FINAL_REPORT.md
+5a) measured a genuine **0.825 (33/40) complete task success** from its own
+preserved log, but a follow-up confirmation run hit Gemini's exhausted daily
+quota and was correctly aborted rather than recorded. Later the same day, a
+production outage was found and fixed (Gemini's live `GOOGLE_API_KEY` had gone
+invalid; Groq failover is now live-verified in production — see
+FINAL_REPORT.md 5b) and language/voice/ordering-intent refinements were added.
+A fresh 48-case run against this exact code has not yet completed: with Gemini
+still broken, all traffic rides Groq's free tier, which caps at **10
+requests/minute and 100 requests/day** — confirmed live by hitting both limits
+during an eval attempt (`evals/run.py --case-delay` was added to pace future
+runs against a low-RPM provider). **No fabricated numbers are reported at any
+point** — every aborted/incomplete attempt was discarded, not written, and this
+gap is disclosed rather than hidden (FINAL_REPORT.md 5b/9).
 
 Two known dataset/catalog mismatches, not agent bugs: intent 5 asks for paneer
 biryani in Pune, which doesn't exist in the catalog (68 such dishes exist, only
@@ -538,11 +544,12 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
   display only.
 - **25 km/h constant travel speed + city-centroid distance** — a documented
   simplification; the dataset has no live traffic or precise user geocode.
-- **Free-tier LLM quota is a soft ceiling, not a hard one.** Gemini's daily quota
-  exhaustion now automatically fails over to Groq (if `GROQ_API_KEY` is set) with
-  a cooldown so a just-failed provider isn't immediately retried on the next
-  turn; without a Groq key, Gemini quota exhaustion still surfaces as an honest
-  error rather than a silent/fabricated reply.
+- **Free-tier LLM quota is a soft ceiling, not a hard one** — automatic Gemini-
+  >Groq failover with cooldowns, live-verified in production. **Known current
+  issue (24 Dec)**: Gemini's live `GOOGLE_API_KEY` on Render is invalid, so all
+  traffic rides Groq's free tier, which itself caps at 10 req/min and 100
+  req/day (confirmed live) — a real, disclosed operational risk until Gemini's
+  key is replaced, not a design gap.
 - **Order-status SSE stream polls the DB every 2s internally** rather than
   subscribing to a true write-time event bus — a documented simplification; the
   client sees a genuine single long-lived push connection either way, and only
@@ -558,17 +565,19 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Order simulator (background lifecycle advancement) | Done |
 | MCP server, 8 tools at `/mcp` | Done — deployed, verified live with a real MCP client |
 | Genie agent (LangGraph + Gemini, code-level confirmation guard) | Done |
-| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — Groq path verified live locally with a real key (24 Dec); not yet configured on the live Render deployment |
-| Quota-aware error classification (daily quota vs. rate limit) | Done |
+| Automatic Gemini->Groq failover with cooldowns + request timeout | Done — **live-verified in production** 24 Dec (real chat + full real order flow via Groq, `llm_provider: "groq"`); Gemini's own live key is currently invalid, see section 14 |
+| Quota-aware error classification (daily quota vs. rate limit vs. auth error) | Done |
 | MCP tool-schema caching | Done |
 | Frontend (chat, markdown, result cards, tool-call trace, cart, tracking, voice in+out) | Done |
-| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done — best verified run: 0.974 assertion / 0.825 task completion (FINAL_REPORT.md 5a); `evals/results.json` itself reflects an earlier run pending a fresh confirmation (Gemini's daily quota is currently exhausted from this session's own repeated runs) |
+| Deterministic language resolution (English/Hindi/Hinglish) | Done — `agent/language.py`, live-verified (English-with-Indian-names stays English, Devanagari resolves Hindi, Hinglish confirmation resolves Hinglish) |
+| Time-of-day (IST) meal-slot recommendation ranking | Done — additive-only boost, structurally cannot override a hard constraint |
+| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, harness — best measured run: 0.974 assertion / 0.825 task completion (FINAL_REPORT.md 5a, 23 Dec code). `evals/results.json` reflects an even earlier run; no complete run exists yet against this session's changes (Groq's 10/min + 100/day free-tier cap is the live bottleneck with Gemini's key broken — FINAL_REPORT.md 5b) |
 | Hinglish affirmation/negation handling | Done |
-| Live order tracking inside the chat stream | Done — real SSE push, `GET /api/orders/stream` |
-| Preference memory from past orders | Done — `GET /api/preferences`, surfaced as a suggested prompt |
-| Reorder a past order with fresh validation | Done — `POST /api/orders/{id}/reorder`, re-validates every item |
-| Text-to-speech output | Done — native `SpeechSynthesisUtterance`, toggle in chat header |
-| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, `.github/workflows/ci.yml` |
+| Live order tracking inside the chat stream | Done — real SSE push, `GET /api/orders/stream`, re-verified against a real placed order 24 Dec |
+| Preference memory from past orders | Done — `GET /api/preferences`, re-verified against a real order 24 Dec |
+| Reorder a past order with fresh validation | Done — `POST /api/orders/{id}/reorder`, re-verified against a real order 24 Dec |
+| Text-to-speech + speech-to-text with locale/rate/permission handling | Done (code-complete) — no browser-automation tool available to click-test actual audio |
+| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, all 3 checks green for commit `794b17b` |
 
 ---
 
