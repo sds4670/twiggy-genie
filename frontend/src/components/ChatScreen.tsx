@@ -20,11 +20,18 @@ const LANGUAGE_OPTIONS: { value: LanguagePref; label: string }[] = [
   { value: 'hinglish', label: 'Hinglish' },
 ]
 
-const SUGGESTED_PROMPTS = [
-  'Find spicy vegetarian food under \u20b9300',
-  'Suggest a quick lunch within 30 minutes',
-  'Find Jain-friendly dinner options',
-  'Recommend something without peanuts',
+// Category shortcuts straight from the real dataset's cuisines (services/search.py's
+// `cuisine` filter), plus the two most common constraint-only asks -- never an
+// invented category the catalog doesn't actually have.
+const CATEGORY_SHORTCUTS = [
+  { label: 'Biryani', prompt: 'Show me biryani' },
+  { label: 'South Indian', prompt: 'Show me South Indian food' },
+  { label: 'Chinese', prompt: 'Show me Chinese food' },
+  { label: 'North Indian', prompt: 'Show me North Indian food' },
+  { label: 'Street food', prompt: 'Show me street food' },
+  { label: 'Desserts', prompt: 'Show me desserts' },
+  { label: 'Under \u20b9300', prompt: 'Show me food under \u20b9300' },
+  { label: 'Quick delivery', prompt: 'Show me something that delivers quickly' },
 ]
 
 // Tool calls that mutate server state -- if one of these actually completed
@@ -130,6 +137,17 @@ export function ChatScreen({
       cancelled = true
     }
   }, [token])
+
+  function newConversation() {
+    // A fresh conversation id only -- the cart/order state is the user's real
+    // server-side commerce state, not chat history, and must survive this.
+    conversationId.current = undefined
+    stopSpeaking()
+    setSpeaking(false)
+    setHasReplayableReply(false)
+    setMessages([])
+    setPreview({ awaitingConfirmation: false, expiresAt: null, highValueAckNeeded: false })
+  }
 
   function pushSystemMessage(text: string) {
     setMessages((m) => [...m, { id: genMessageId(), role: 'assistant', text, toolCalls: [], system: true }])
@@ -346,11 +364,39 @@ export function ChatScreen({
             <span className="text-neutral-300">&middot;</span>
             edit
           </button>
+          <button
+            onClick={newConversation}
+            disabled={messages.length === 0}
+            title="Start a new conversation (your cart and orders are unaffected)"
+            className="text-xs text-neutral-400 hover:text-neutral-600 disabled:opacity-40"
+          >
+            New chat
+          </button>
           <button onClick={onLogout} className="text-xs text-neutral-400 hover:text-neutral-600">
             Log out
           </button>
         </div>
       </header>
+      {(user.diet !== 'nonveg' || (user.allergens?.length ?? 0) > 0 || user.budget != null) && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200/70 bg-cream-100/60 px-4 py-1.5">
+          <span className="text-[11px] text-neutral-400">Genie always respects:</span>
+          {user.diet !== 'nonveg' && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-700">
+              {user.diet}
+            </span>
+          )}
+          {(user.allergens ?? []).map((a) => (
+            <span key={a} className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+              No {a.replace('_', ' ')}
+            </span>
+          ))}
+          {user.budget != null && (
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+              Default budget &#8377;{user.budget}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-4 md:flex-row">
         <div className="flex flex-1 flex-col rounded-2xl border border-neutral-200/70 bg-white shadow-sm">
@@ -375,13 +421,13 @@ export function ChatScreen({
                       &#11088; Order your usual: {usualDish.name}
                     </button>
                   )}
-                  {SUGGESTED_PROMPTS.map((p) => (
+                  {CATEGORY_SHORTCUTS.map((c) => (
                     <button
-                      key={p}
-                      onClick={() => send(p)}
+                      key={c.label}
+                      onClick={() => send(c.prompt)}
                       className="rounded-full border border-neutral-200 bg-cream-50 px-3 py-1.5 text-xs text-neutral-600 transition-colors hover:border-orange-300 hover:text-orange-600"
                     >
-                      {p}
+                      {c.label}
                     </button>
                   ))}
                 </div>

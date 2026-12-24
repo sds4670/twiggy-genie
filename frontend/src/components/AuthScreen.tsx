@@ -41,6 +41,19 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
   const [budget, setBudget] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Render's free tier can sleep the backend after inactivity; a first request
+  // can then take 20-30s to wake it. Rather than let a long silent spinner look
+  // broken, say so honestly once it's been running a few seconds.
+  const [slow, setSlow] = useState(false)
+
+  function withSlowHint<T>(fn: () => Promise<T>): Promise<T> {
+    setSlow(false)
+    const timer = setTimeout(() => setSlow(true), 4000)
+    return fn().finally(() => {
+      clearTimeout(timer)
+      setSlow(false)
+    })
+  }
 
   function toggleAllergen(v: string) {
     setAllergens((cur) => (cur.includes(v) ? cur.filter((a) => a !== v) : [...cur, v]))
@@ -59,10 +72,11 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     setError(null)
     setBusy(true)
     try {
-      const result =
+      const result = await withSlowHint(() =>
         mode === 'login'
-          ? await login({ email, password })
-          : await signup({ email, password, name, ...sharedProfile })
+          ? login({ email, password })
+          : signup({ email, password, name, ...sharedProfile }),
+      )
       onAuth(result.token, result.user)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong')
@@ -75,7 +89,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     setError(null)
     setBusy(true)
     try {
-      const { token } = await evalToken(sharedProfile)
+      const { token } = await withSlowHint(() => evalToken(sharedProfile))
       const user = await getProfile(token)
       onAuth(token, user)
     } catch (err) {
@@ -245,6 +259,11 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
             )}
 
             {error && <p className="text-sm text-red-600">{error}</p>}
+            {slow && (
+              <p className="rounded-lg bg-cream-100 px-3 py-2 text-[11px] leading-relaxed text-neutral-500">
+                Still working -- our free-tier server can take 20-30s to wake up if it's been idle.
+              </p>
+            )}
 
             {mode === 'guest' ? (
               <button
@@ -253,7 +272,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                 disabled={busy}
                 className="w-full rounded-xl bg-neutral-900 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                {busy ? 'Setting up your guest session…' : 'Continue as guest'}
+                {busy ? (slow ? 'Waking up the server…' : 'Setting up your guest session…') : 'Continue as guest'}
               </button>
             ) : (
               <button
@@ -261,7 +280,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                 disabled={busy}
                 className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                {busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}
+                {busy ? (slow ? 'Waking up the server…' : 'Please wait…') : mode === 'login' ? 'Log in' : 'Create account'}
               </button>
             )}
           </form>
