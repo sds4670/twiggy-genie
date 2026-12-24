@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { addCartItem } from '../api'
-import { DishIllustration } from '../lib/dishImages'
+import { DishPhoto } from '../lib/dishImages'
 import type { Cart, MenuResult, SearchDish, SearchRestaurantsResult, ToolCall } from '../types'
 
 function parseResult<T>(raw: string | undefined): T | null {
@@ -55,44 +55,50 @@ function DishCard({
 
   const label = state === 'pending' ? 'Adding\u2026' : state === 'added' ? 'Added' : state === 'failed' ? 'Try again' : 'Add to cart'
   return (
-    <div className="overflow-hidden rounded-xl border border-neutral-200/70 bg-white shadow-sm transition-shadow hover:shadow-md">
-      <DishIllustration dish={{ name: dish.name, cuisine }} className="h-24 w-full sm:h-28" />
-      <div className="p-2.5">
-        <span className="flex items-center gap-1.5 text-sm font-medium text-neutral-900">
-          <span
-            className={`inline-block h-2 w-2 shrink-0 rounded-full ${VEG_DOT[dish.veg_type] ?? 'bg-neutral-400'}`}
-            title={dish.veg_type}
-          />
-          <span className="truncate">{dish.name}</span>
-        </span>
-        <p className="truncate text-xs text-neutral-400">{restaurantName}</p>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {dish.jain_friendly && (
-            <span className="rounded bg-emerald-50 px-1 py-0.5 text-[10px] text-emerald-700">Jain</span>
-          )}
-          {dish.allergens.map((a) => (
-            <span key={a} className="rounded bg-amber-50 px-1 py-0.5 text-[10px] text-amber-700">
-              {a}
-            </span>
-          ))}
-        </div>
-        <div className="mt-1.5 flex items-center justify-between">
-          <span className="text-sm font-semibold text-orange-600">&#8377;{dish.price}</span>
-          <span className="flex items-center gap-1.5 text-[11px] text-neutral-400">
-            <span>&#9733; {dish.rating}</span>
-            {dish.spice_level > 0 && (
-              // The dataset's real spice scale is 0-5 (services/search.py); showing
-              // every level distinctly rather than capping the icon count at 3,
-              // which made level 4 and 5 dishes look identical to level 3.
-              <span title={`Spice level ${dish.spice_level}/5`}>{'\ud83c\udf36\ufe0f'.repeat(dish.spice_level)}</span>
-            )}
-            <span>{dish.eta_min}m</span>
+    <div className="overflow-hidden rounded-2xl border border-neutral-200/70 bg-white shadow-sm transition-shadow hover:shadow-md">
+      <DishPhoto dish={{ name: dish.name, cuisine, veg_type: dish.veg_type }} className="aspect-video w-full" />
+      <div className="p-3">
+        <div className="flex items-start justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-neutral-900">
+            <span
+              className={`inline-block h-2 w-2 shrink-0 rounded-full ${VEG_DOT[dish.veg_type] ?? 'bg-neutral-400'}`}
+              title={`Dietary category: ${dish.veg_type}`}
+            />
+            <span className="truncate">{dish.name}</span>
           </span>
+          <span className="shrink-0 text-sm font-semibold text-orange-600">&#8377;{dish.price}</span>
         </div>
+        <p className="truncate text-xs text-neutral-400">{restaurantName}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-neutral-400">
+          <span>&#9733; {dish.rating}</span>
+          <span aria-hidden="true">&middot;</span>
+          <span>{dish.eta_min}m ETA</span>
+          {dish.spice_level > 0 && (
+            <>
+              <span aria-hidden="true">&middot;</span>
+              {/* The dataset's real spice scale is 0-5 (services/search.py); showing
+                  every level distinctly rather than capping the icon count, which
+                  made level 4 and 5 dishes look identical to level 3. */}
+              <span title={`Spice level ${dish.spice_level}/5`}>{'\ud83c\udf36\ufe0f'.repeat(dish.spice_level)}</span>
+            </>
+          )}
+        </div>
+        {(dish.jain_friendly || dish.allergens.length > 0) && (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {dish.jain_friendly && (
+              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">Jain</span>
+            )}
+            {dish.allergens.map((a) => (
+              <span key={a} className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                Contains {a.replace('_', ' ')}
+              </span>
+            ))}
+          </div>
+        )}
         <button
           onClick={handleAdd}
           disabled={busy || state === 'pending' || state === 'added'}
-          className="mt-2 w-full rounded-lg bg-orange-600 py-1 text-xs font-medium text-white disabled:opacity-50"
+          className="mt-2.5 w-full rounded-lg bg-orange-600 py-1.5 text-xs font-medium text-white transition-colors hover:bg-orange-700 disabled:opacity-50"
         >
           {label}
         </button>
@@ -133,8 +139,10 @@ function ConstraintChips({ constraints, city }: { constraints?: AppliedConstrain
 /** Renders the dishes from the most recent search_restaurants/get_menu tool
  * call in a turn as structured cards, using only real catalog fields (see
  * backend/app/services/search.py) -- never an invented dish, price or
- * rating. The "photo" is a category illustration (lib/dishImages.tsx), not a
- * claim that this is an actual photo of the dish. "Add to cart" calls the
+ * rating. The photo is a representative, openly-licensed photo of that dish
+ * or category (lib/dishImages.tsx, attribution in
+ * public/images/dishes/ATTRIBUTION.md), never a claim it is this specific
+ * restaurant's actual dish. "Add to cart" calls the
  * direct POST /api/cart/item REST endpoint (same services/cart.add_to_cart
  * the agent's MCP tool uses) instead of routing through the LLM agent --
  * the dish_id and quantity are already known, so no tool-calling turn is
@@ -164,7 +172,7 @@ export function ResultCards({
     return (
       <div className="mt-2">
         <ConstraintChips constraints={data?.applied_constraints} city={city} />
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {dishes.map(({ dish, restaurantName, cuisine }) => (
             <DishCard
               key={dish.dish_id}
@@ -185,7 +193,7 @@ export function ResultCards({
   const items = (menu?.items ?? []).filter((it) => it.eligible)
   if (items.length === 0) return null
   return (
-    <div className="mt-2 grid grid-cols-2 gap-2">
+    <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
       {items.map((it) => (
         <DishCard
           key={it.dish_id}

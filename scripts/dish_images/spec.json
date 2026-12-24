@@ -1,0 +1,1050 @@
+[
+  {
+    "key": "Aloo Paratha",
+    "query": "Aloo Paratha food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Bhel Puri",
+    "query": "Bhel Puri food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Butter Chicken",
+    "query": "Butter Chicken food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Chettinad Chicken",
+    "query": "Chettinad Chicken food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Chicken Kathi Roll",
+    "query": "Chicken Kathi Roll food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Chilli Paneer",
+    "query": "Chilli Paneer food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Chocolate Brownie",
+    "query": "Chocolate Brownie food"
+  },
+  {
+    "key": "Chole Bhature",
+    "query": "Chole Bhature food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Crab Masala",
+    "query": "Crab Masala food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Dabeli",
+    "query": "Dabeli food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Dal Makhani",
+    "query": "Dal Makhani food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Egg Biryani",
+    "query": "Egg Biryani food"
+  },
+  {
+    "key": "Egg Fried Rice",
+    "query": "Egg Fried Rice food"
+  },
+  {
+    "key": "Fish Fry",
+    "query": "Fish Fry food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Fruit Custard",
+    "query": "Fruit Custard food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Grilled Chicken Bowl",
+    "query": "grilled chicken bowl meal",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Gulab Jamun",
+    "query": "Gulab Jamun food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Hyderabadi Chicken Biryani",
+    "query": "Hyderabadi Chicken Biryani food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Idli Sambar",
+    "query": "Idli Sambar food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Jeera Rice",
+    "query": "Jeera Rice food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Kadai Paneer",
+    "query": "Kadai Paneer food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Kung Pao Chicken",
+    "query": "Kung Pao Chicken food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Lemon Rice",
+    "query": "lemon rice south indian",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Masala Dosa",
+    "query": "Masala Dosa food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Medu Vada",
+    "query": "Medu Vada food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Millet Khichdi",
+    "query": "khichdi indian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Mutton Biryani",
+    "query": "Mutton Biryani food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Mysore Masala Dosa",
+    "query": "Mysore Masala Dosa food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Paneer Biryani",
+    "query": "Paneer Biryani food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Paneer Butter Masala",
+    "query": "Paneer Butter Masala food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Paneer Tikka Salad",
+    "query": "Paneer Tikka Salad food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Pani Puri",
+    "query": "Pani Puri food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Pav Bhaji",
+    "query": "Pav Bhaji food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Peanut Chikki",
+    "query": "peanut chikki sweet",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Prawn Curry",
+    "query": "Prawn Curry food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Quinoa Salad",
+    "query": "Quinoa Salad food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Rasmalai",
+    "query": "Rasmalai food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Rava Upma",
+    "query": "upma indian breakfast",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Rogan Josh",
+    "query": "Rogan Josh food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Schezwan Fried Rice",
+    "query": "Schezwan Fried Rice food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Sprouts Chaat",
+    "query": "sprouts salad chaat",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Vada Pav",
+    "query": "Vada Pav food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Veg Dum Biryani",
+    "query": "vegetable dum biryani",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Veg Hakka Noodles",
+    "query": "Veg Hakka Noodles food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Veg Manchurian",
+    "query": "Veg Manchurian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "Veg Thali (Coastal)",
+    "query": "south indian vegetarian thali",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Biryani:egg",
+    "query": "Biryani egg food"
+  },
+  {
+    "key": "fallback:Biryani:nonveg",
+    "query": "Biryani non-vegetarian food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Biryani:veg",
+    "query": "Biryani vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Chinese:egg",
+    "query": "Chinese egg food"
+  },
+  {
+    "key": "fallback:Chinese:nonveg",
+    "query": "chinese chicken noodles stir fry",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Chinese:veg",
+    "query": "Chinese vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Desserts:egg",
+    "query": "Desserts egg food"
+  },
+  {
+    "key": "fallback:Desserts:veg",
+    "query": "Desserts vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Healthy:nonveg",
+    "query": "Healthy non-vegetarian food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Healthy:veg",
+    "query": "Healthy vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:North Indian:nonveg",
+    "query": "North Indian non-vegetarian food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:North Indian:veg",
+    "query": "North Indian vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Seafood:nonveg",
+    "query": "Seafood non-vegetarian food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Seafood:veg",
+    "query": "Seafood vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:South Indian:nonveg",
+    "query": "South Indian non-vegetarian food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:South Indian:veg",
+    "query": "South Indian vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Street Food:nonveg",
+    "query": "Street Food non-vegetarian food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "fallback:Street Food:veg",
+    "query": "Street Food vegetarian food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "generic:veg",
+    "query": "indian vegetarian thali food",
+    "exclude": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "generic:nonveg",
+    "query": "indian chicken curry food",
+    "require": [
+      "chicken",
+      "mutton",
+      "lamb",
+      "fish",
+      "prawn",
+      "shrimp",
+      "crab",
+      "meat",
+      "goat",
+      "beef",
+      "pork"
+    ]
+  },
+  {
+    "key": "generic:egg",
+    "query": "indian egg curry food"
+  }
+]
