@@ -316,6 +316,17 @@ async def main(base_url: str, case_delay_s: float = 0.0, smoke: bool = False) ->
         print("WARNING: the backend's GOOGLE_API_KEY looks unset -- results below are not real.",
               file=sys.stderr)
 
+    # Dec 2026 fix: _call_tool_retry's scripted MCP verification calls go through
+    # app/agent/mcp_client.py, which reads its OWN process-level settings.agent_mcp_url
+    # (default http://127.0.0.1:8000/mcp) -- completely ignoring this script's own
+    # --base-url argument. Against a fresh CI runner (no local server, no AGENT_MCP_URL
+    # env var set) every verification call failed immediately with a connection error
+    # that looked identical to this project's known Windows/anyio transport bug, but
+    # reproduced on Linux CI too -- the real root cause was this URL mismatch, not the
+    # OS or Render. Point the harness's own MCP client at the actual target backend.
+    import dataclasses
+    mcp.settings = dataclasses.replace(mcp.settings, agent_mcp_url=f"{base_url.rstrip('/')}/mcp")
+
     intents = json.loads(INTENTS_PATH.read_text())
     adversarial = json.loads(ADVERSARIAL_PATH.read_text()) if ADVERSARIAL_PATH.exists() else []
 
