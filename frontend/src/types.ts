@@ -123,6 +123,12 @@ export interface MenuResult {
 }
 
 export interface ChatMessage {
+  /** Stable identity for this message, independent of its position in the
+   * array -- a concurrent system notification (order-status update, reorder
+   * confirmation) must never get applied to the wrong message just because it
+   * happened to land while a streaming reply was also updating "the last
+   * one" (section 2.4 of the Dec 2026 audit). */
+  id: string
   role: Role
   text: string
   toolCalls: ToolCall[]

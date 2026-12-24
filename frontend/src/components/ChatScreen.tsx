@@ -27,6 +27,20 @@ const SUGGESTED_PROMPTS = [
   'Recommend something without peanuts',
 ]
 
+// Tool calls that mutate server state -- if one of these actually completed
+// before a connection dropped, blindly resending the same text could repeat
+// the mutation (e.g. add the dish twice). place_order/cancel_order are
+// already idempotent server-side (a reused confirmation id is rejected, a
+// cancelled order can't be cancelled again), but add_to_cart is not, so a
+// turn that reached one of these tools needs a reconcile-first retry.
+const MUTATING_TOOLS = new Set(['add_to_cart', 'place_order', 'cancel_order'])
+
+let nextMessageId = 0
+function genMessageId(): string {
+  nextMessageId += 1
+  return `m${Date.now()}-${nextMessageId}`
+}
+
 const STATUS_LABELS: Record<string, string> = {
   PLACED: 'placed',
   ACCEPTED: 'accepted by the restaurant',
@@ -118,7 +132,7 @@ export function ChatScreen({
   }, [token])
 
   function pushSystemMessage(text: string) {
-    setMessages((m) => [...m, { role: 'assistant', text, toolCalls: [], system: true }])
+    setMessages((m) => [...m, { id: genMessageId(), role: 'assistant', text, toolCalls: [], system: true }])
   }
 
   function handleOrderStatusChange(order: OrderStatus) {
@@ -142,38 +156,50 @@ export function ChatScreen({
     setSpeaking(false)
     lastUserText.current = text
     setBusy(true)
-    setMessages((m) => [...m, { role: 'user', text, toolCalls: [] }, { role: 'assistant', text: '', toolCalls: [] }])
+    const assistantId = genMessageId()
+    setMessages((m) => [
+      ...m,
+      { id: genMessageId(), role: 'user', text, toolCalls: [] },
+      { id: assistantId, role: 'assistant', text: '', toolCalls: [] },
+    ])
     setInput('')
     let fullText = ''
     let turnLanguage: GenieLanguage = replyLanguage
     const requestedLanguage = voicePrefs.language === 'auto' ? undefined : voicePrefs.language
+    // Update the one message this turn owns, by its stable id -- never "the
+    // last array entry", which a concurrent system notification (order
+    // tracking, reorder) could otherwise push past (section 2.4 of the
+    // Dec 2026 audit).
+    function updateAssistant(patch: (msg: ChatMessage) => ChatMessage) {
+      setMessages((m) => m.map((msg) => (msg.id === assistantId ? patch(msg) : msg)))
+    }
     try {
       for await (const ev of streamChat(token, {
         message: text,
         conversation_id: conversationId.current,
         language: requestedLanguage,
       })) {
-        setMessages((m) => {
-          const next = [...m]
-          const last = { ...next[next.length - 1] }
-          if (ev.event === 'token') {
-            fullText += (ev.data.text as string) ?? ''
-            last.text = fullText
-          } else if (ev.event === 'tool_call_start') {
-            last.toolCalls = [...last.toolCalls, { name: ev.data.name as string, args: ev.data.args as Record<string, unknown> }]
-          } else if (ev.event === 'tool_call_end') {
-            const calls = [...last.toolCalls]
+        if (ev.event === 'token') {
+          fullText += (ev.data.text as string) ?? ''
+          const text_ = fullText
+          updateAssistant((msg) => ({ ...msg, text: text_ }))
+        } else if (ev.event === 'tool_call_start') {
+          const name = ev.data.name as string
+          const args = ev.data.args as Record<string, unknown>
+          updateAssistant((msg) => ({ ...msg, toolCalls: [...msg.toolCalls, { name, args }] }))
+        } else if (ev.event === 'tool_call_end') {
+          const result = ev.data.result as string
+          updateAssistant((msg) => {
+            const calls = [...msg.toolCalls]
             const idx = calls.map((c, i) => (c.result === undefined ? i : -1)).filter((i) => i >= 0).pop()
-            if (idx !== undefined) calls[idx] = { ...calls[idx], result: ev.data.result as string }
-            last.toolCalls = calls
-          } else if (ev.event === 'error') {
-            last.failed = true
-          }
-          next[next.length - 1] = last
-          return next
-        })
-        if (ev.event === 'cart') setCart(cartFromEvent(ev.data))
-        if (ev.event === 'done') {
+            if (idx !== undefined) calls[idx] = { ...calls[idx], result }
+            return { ...msg, toolCalls: calls }
+          })
+        } else if (ev.event === 'error') {
+          updateAssistant((msg) => ({ ...msg, failed: true }))
+        } else if (ev.event === 'cart') {
+          setCart(cartFromEvent(ev.data))
+        } else if (ev.event === 'done') {
           conversationId.current = ev.data.conversation_id as string
           turnLanguage = ((ev.data.language as GenieLanguage) ?? turnLanguage) || 'en'
           setReplyLanguage(turnLanguage)
@@ -190,13 +216,25 @@ export function ChatScreen({
       }
       if (voiceOutputOn && fullText) speakText(fullText, turnLanguage)
     } catch {
-      setMessages((m) => {
-        const next = [...m]
-        next[next.length - 1] = { ...next[next.length - 1], text: '', failed: true }
-        return next
-      })
+      updateAssistant((msg) => ({ ...msg, failed: true }))
     } finally {
       setBusy(false)
+    }
+  }
+
+  function retry(failedId: string) {
+    const failedMsg = messages.find((m) => m.id === failedId)
+    const mutated = failedMsg?.toolCalls.some((tc) => MUTATING_TOOLS.has(tc.name) && tc.result !== undefined)
+    if (mutated) {
+      // A mutating tool may already have gone through before the connection
+      // dropped -- reconcile the real server state instead of blindly
+      // resending the same text, which could duplicate it.
+      getCart(token)
+        .then(setCart)
+        .catch(() => {})
+      pushSystemMessage("Reconnected and refreshed your cart -- please check it before trying again.")
+    } else {
+      send(lastUserText.current)
     }
   }
 
@@ -355,7 +393,7 @@ export function ChatScreen({
               const loading = m.role === 'assistant' && busy && isLast && !m.text
               if (m.system) {
                 return (
-                  <div key={i} className="animate-fade-in-up flex justify-center">
+                  <div key={m.id} className="animate-fade-in-up flex justify-center">
                     <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-700">
                       {m.text}
                     </span>
@@ -363,7 +401,7 @@ export function ChatScreen({
                 )
               }
               return (
-                <div key={i} className={'animate-fade-in-up flex gap-2 ' + (m.role === 'user' ? 'flex-row-reverse' : '')}>
+                <div key={m.id} className={'animate-fade-in-up flex gap-2 ' + (m.role === 'user' ? 'flex-row-reverse' : '')}>
                   {m.role === 'assistant' && (
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-50 text-sm">
                       &#10024;
@@ -388,7 +426,7 @@ export function ChatScreen({
                           <span className="flex items-center gap-2 text-neutral-500">
                             Connection hiccup.
                             <button
-                              onClick={() => send(lastUserText.current)}
+                              onClick={() => retry(m.id)}
                               className="font-medium text-orange-600 hover:underline"
                             >
                               Retry
