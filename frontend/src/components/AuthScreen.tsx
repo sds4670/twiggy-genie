@@ -1,15 +1,14 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError, evalToken, getProfile, login, signup } from '../api'
-import { DishPhoto } from '../lib/dishImages'
 import type { User } from '../types'
 
 const FEATURES = [
-  'AI-powered natural-language ordering',
-  'MCP-enabled assistant',
-  'Server-side diet and allergen guardrails',
-  'Voice ordering and Hinglish support',
-  'Secure order confirmation',
+  'Just tell Genie what you want -- no menus to dig through',
+  'Built on the open MCP standard, the same one powering today\u2019s best AI assistants',
+  'Your diet and allergies are checked by the server on every order, not just promised',
+  'Order by typing, talking, or mixing English and Hindi -- whatever is easiest',
+  'Every order needs your explicit OK before it goes out, with a confirmation you can trust',
 ]
 
 // Genuine dataset counts (backend/app/seed.py, verified against the live DB),
@@ -37,9 +36,10 @@ function BrandPanel() {
         </p>
       </div>
       <div className="hidden overflow-hidden rounded-2xl shadow-[0_8px_24px_-8px_rgba(0,0,0,0.12)] sm:block">
-        <DishPhoto
-          dish={{ name: 'Hyderabadi Chicken Biryani', cuisine: 'Biryani', veg_type: 'nonveg' }}
-          className="h-52 w-full lg:h-64"
+        <img
+          src="/images/misc/auth-hero-thali.webp"
+          alt="A spread of Indian dishes"
+          className="h-52 w-full object-cover lg:h-64"
         />
       </div>
       <ul className="space-y-2.5">
@@ -187,12 +187,12 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                 onClick={() => setMode('guest')}
                 className="mb-4 flex w-full items-center justify-between rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-left text-sm font-medium text-orange-700 transition-colors hover:border-orange-300"
               >
-                Just evaluating? Try it instantly as a guest
+                Explore Genie &mdash; no account required
                 <span aria-hidden="true">&rarr;</span>
               </button>
             )}
             <div className="mb-5 flex rounded-xl bg-neutral-100 p-1 text-sm">
-              {(['login', 'signup', 'guest'] as const).map((m) => (
+              {(['login', 'signup'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -202,7 +202,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                     (mode === m ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700')
                   }
                 >
-                  {m === 'guest' ? 'Try as guest' : m}
+                  {m}
                 </button>
               ))}
             </div>
