@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError, evalToken, getProfile, login, signup } from '../api'
 import { DishPhoto } from '../lib/dishImages'
@@ -21,7 +22,7 @@ const STATS: { value: string; label: string }[] = [
 
 function BrandPanel() {
   return (
-    <div className="flex flex-col gap-6 bg-cream-100 px-6 py-8 sm:px-10 sm:py-10 lg:h-screen lg:justify-center lg:overflow-y-auto lg:px-14 lg:py-16">
+    <div className="flex flex-col gap-6 bg-cream-100 px-6 py-8 sm:px-10 sm:py-10 lg:h-screen lg:w-[45%] lg:justify-center lg:overflow-y-auto lg:px-14 lg:py-16">
       <span className="font-display inline-flex w-fit items-center gap-2 text-2xl font-semibold tracking-tight text-neutral-900">
         twiggy
         <span className="rounded-full bg-orange-600 px-2 py-0.5 text-xs font-semibold text-white">Genie</span>
@@ -35,6 +36,12 @@ function BrandPanel() {
           your diet, allergies, budget and delivery preferences.
         </p>
       </div>
+      <div className="hidden overflow-hidden rounded-2xl shadow-[0_8px_24px_-8px_rgba(0,0,0,0.12)] sm:block">
+        <DishPhoto
+          dish={{ name: 'Hyderabadi Chicken Biryani', cuisine: 'Biryani', veg_type: 'nonveg' }}
+          className="h-52 w-full lg:h-64"
+        />
+      </div>
       <ul className="space-y-2.5">
         {FEATURES.map((f) => (
           <li key={f} className="flex items-center gap-2.5 text-sm text-neutral-700">
@@ -45,16 +52,10 @@ function BrandPanel() {
           </li>
         ))}
       </ul>
-      <div className="hidden overflow-hidden rounded-2xl shadow-[0_8px_24px_-8px_rgba(0,0,0,0.12)] sm:block">
-        <DishPhoto
-          dish={{ name: 'Hyderabadi Chicken Biryani', cuisine: 'Biryani', veg_type: 'nonveg' }}
-          className="h-52 w-full lg:h-64"
-        />
-      </div>
-      <dl className="flex gap-8 border-t border-neutral-200/70 pt-5">
+      <dl className="grid grid-cols-3 gap-4 border-t border-neutral-200/70 pt-5">
         {STATS.map((s) => (
           <div key={s.label}>
-            <dt className="font-display text-xl font-semibold text-neutral-900">{s.value}</dt>
+            <dt className="font-display text-2xl font-semibold text-orange-600">{s.value}</dt>
             <dd className="text-xs text-neutral-500">{s.label}</dd>
           </div>
         ))}
@@ -102,6 +103,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
   const [budget, setBudget] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   // Render's free tier can sleep the backend after inactivity; a first request
   // can then take 20-30s to wake it. Rather than let a long silent spinner look
   // broken, say so honestly once it's been running a few seconds.
@@ -171,7 +173,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
   return (
     <div className="flex min-h-screen flex-col bg-cream-50 lg:flex-row">
       <BrandPanel />
-      <div className="flex flex-1 items-center justify-center px-4 py-10 lg:w-1/2">
+      <div className="flex flex-1 items-center justify-center px-4 py-10 lg:w-[55%]">
         <div className="w-full max-w-md">
           <div className="mb-6">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-900">{heading.title}</h2>
@@ -179,6 +181,16 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
           </div>
 
           <div className="rounded-2xl border border-neutral-200/70 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.08)]">
+            {mode !== 'guest' && (
+              <button
+                type="button"
+                onClick={() => setMode('guest')}
+                className="mb-4 flex w-full items-center justify-between rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-left text-sm font-medium text-orange-700 transition-colors hover:border-orange-300"
+              >
+                Just evaluating? Try it instantly as a guest
+                <span aria-hidden="true">&rarr;</span>
+              </button>
+            )}
             <div className="mb-5 flex rounded-xl bg-neutral-100 p-1 text-sm">
               {(['login', 'signup', 'guest'] as const).map((m) => (
                 <button
@@ -222,15 +234,25 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                   </div>
                   <div>
                     <FieldLabel>Password</FieldLabel>
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      placeholder="8+ characters"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className={inputClass}
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        placeholder="8+ characters"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className={`${inputClass} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-neutral-400 hover:text-neutral-600"
+                      >
+                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
