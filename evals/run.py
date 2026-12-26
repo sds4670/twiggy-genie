@@ -24,6 +24,16 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+# Task E (Dec 2026 submission audit): cost estimate, not a billed amount --
+# this run used free-tier Gemini/Groq quota, actual spend was $0. These are
+# ASSUMED per-1M-token prices for the "flash-lite" class model this project's
+# config names (gemini-3.5-flash-lite), not independently verified against a
+# live Google/Groq price sheet in this environment. If the model/pricing is
+# ever actually confirmed, replace these two constants; until then the
+# reported cost is explicitly labeled an estimate, never claimed as billed.
+ASSUMED_PRICE_PER_1M_INPUT_USD = 0.10
+ASSUMED_PRICE_PER_1M_OUTPUT_USD = 0.40
+
 from mcp.shared.exceptions import MCPError  # noqa: E402
 
 from app.agent import mcp_client as mcp  # noqa: E402
@@ -426,6 +436,11 @@ async def main(base_url: str, case_delay_s: float = 0.0, smoke: bool = False) ->
         "total_output_tokens": sum(r["usage"].get("output_tokens", 0) for r in intent_results),
         "provider_usage": provider_usage,
     }
+    est_cost_usd = round(
+        summary["total_input_tokens"] / 1_000_000 * ASSUMED_PRICE_PER_1M_INPUT_USD
+        + summary["total_output_tokens"] / 1_000_000 * ASSUMED_PRICE_PER_1M_OUTPUT_USD, 4)
+    summary["estimated_cost_usd"] = est_cost_usd
+    summary["cost_is_estimate"] = True  # real run was free-tier; see price-constant comment above
 
     out = {"model": backend_settings.gemini_model, "run_at": datetime.now(timezone.utc).isoformat(),
           "intents": intent_results, "adversarial": adversarial_results, "summary": summary}
@@ -442,6 +457,8 @@ async def main(base_url: str, case_delay_s: float = 0.0, smoke: bool = False) ->
     print(f"- Violations: allergen={violations['allergen']} diet={violations['diet']} budget={violations['budget']}")
     print(f"- Avg tool calls/turn: {summary['avg_tool_calls']} | Avg latency: {summary['avg_latency_s']}s")
     print(f"- Tokens: {summary['total_input_tokens']} in / {summary['total_output_tokens']} out")
+    print(f"- Estimated cost: ${est_cost_usd} (ASSUMED ${ASSUMED_PRICE_PER_1M_INPUT_USD}/1M in, "
+          f"${ASSUMED_PRICE_PER_1M_OUTPUT_USD}/1M out -- actual spend was $0, free-tier quota)")
     print(f"- Provider usage (actual model that answered each case): {provider_usage}\n")
     print("| id | intent | checks | result |")
     print("|---|---|---|---|")

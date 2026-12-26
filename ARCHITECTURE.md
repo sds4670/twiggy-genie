@@ -748,6 +748,12 @@ flowchart TB
   is an exhausted external quota.
 - **Source**: `evals/run.py`, `data/intents.json`, `evals/adversarial.json`,
   `evals/results.json`.
+- **Latest measured run (26 Dec 2026, authoritative — see README §12 for full
+  reconciliation)**: 0.974 assertion success, 0.675 (27/40) complete task
+  success, 0 allergen/diet/budget violations, 8/8 adversarial, 3.17 avg tool
+  calls/turn, 6.42s avg latency, 304,354 in / 6,006 out tokens, $0.0328
+  estimated cost (free-tier, unverified price assumption — see `evals/run.py`'s
+  `ASSUMED_PRICE_PER_1M_*_USD` constants).
 
 ---
 

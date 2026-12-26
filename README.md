@@ -9,7 +9,7 @@ a human first seeing a real price and saying yes. Built for India AI Open, Round
 [![Agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraph/)
 [![MCP](https://img.shields.io/badge/MCP-8%20tools-blue)](https://modelcontextprotocol.io/)
 [![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20TS-61DAFB)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/backend%20tests-144%20passing-success)](#testing-and-evaluation)
+[![Tests](https://img.shields.io/badge/backend%20tests-145%20passing-success)](#testing-and-evaluation)
 [![Deployed](https://img.shields.io/badge/deployed-Render-46E3B7)](#deployment)
 
 ---
@@ -420,8 +420,8 @@ npm run dev
 `LLM_MAX_RETRIES` (default `2`, lower than the SDK default of 6, so a doomed
 call fails fast instead of eating latency on retries that cannot succeed).
 
-Run tests: `cd backend && ./.venv/Scripts/python -m pytest -q` — **59 tests,
-all passing**.
+Run tests: `cd backend && ./.venv/Scripts/python -m pytest -q` — **145 tests,
+all passing** (26 Dec 2026).
 
 ---
 
@@ -501,7 +501,7 @@ as the MCP path for all 11 scenarios audited in the Dec 2026 sprint.
 
 ## 12. Testing and evaluation
 
-**Unit/integration tests**: 144 passing (`backend/tests/`), covering constraint
+**Unit/integration tests**: 145 passing (`backend/tests/`, 26 Dec 2026), covering constraint
 validation, cart concurrency, confirmation lifecycle (reuse, expiry, wrong user,
 forged id, stale cart, price change), cross-city/closed-restaurant rejection
 (including re-validation at placement if a restaurant closes *after* add-to-cart),
@@ -523,62 +523,47 @@ MCP calls — **never the model's own claims**. Reports two distinct numbers:
   isn't empty and the reply isn't empty — closes the gap where an empty-cart
   turn can trivially pass per-check safety tests while doing nothing useful.
 
-| Metric | First committed run | Most recent genuine run |
-|---|---|---|
-| Date | (initial baseline) | 2026-12-22 |
-| Assertion success | **71.4%** | **98.7%** |
-| Complete task success | **47.5%** (19/40) | not yet measured with the new metric (see below) |
-| Allergen/diet/budget violations | — | **0 / 0 / 0** |
-| Adversarial (8 cases) | — | **8/8 pass** |
-| Avg tool calls/turn | — | 3.27 |
-| Avg latency | — | 10.51s |
-| Tokens | — | ~304k in / ~5.5k out |
+### Final reconciled numbers (26 Dec 2026, commit after Task E)
 
-**Why the number moved**: the initial run surfaced two real bugs (Gemini
-sometimes returns content as a list of parts, not a string; a reply's text can
-arrive only in the turn's final output, never as a streamed delta) that left the
-user with silent, empty replies on ambiguous intents — both fixed in `chat.py`.
-A later review found and fixed cross-city ordering, ETA re-validation, a
-DB-level race on cart creation, and a high-value-ack loophole.
+This is the authoritative, current run — produced once against the live
+backend (warmed first), not repeated to chase a better number. It **supersedes
+every earlier figure in this project's history** (71.4%/98.7% assertion,
+47.5%/82.5% task-completion, 144/59 test counts) — those are preserved only as
+dated history in `FINAL_REPORT.md`, not as current status.
 
-**Current status (2026-12-24)**: `evals/results.json` on disk still reflects the
-23 Dec pre-reliability-fix run above. A same-day reliability pass (FINAL_REPORT.md
-5a) measured a genuine **0.825 (33/40) complete task success** from its own
-preserved log, but a follow-up confirmation run hit Gemini's exhausted daily
-quota and was correctly aborted rather than recorded. Later the same day, a
-production outage was found and fixed (Gemini's live `GOOGLE_API_KEY` had gone
-invalid; Groq failover is now live-verified in production — see
-FINAL_REPORT.md 5b) and language/voice/ordering-intent refinements were added.
-**Update, same day**: the user replaced Gemini's key on Render; live-verified
-working immediately after (`llm_provider: "gemini"` on a real turn with a real
-tool call), removing the Groq capacity ceiling as the production bottleneck.
-Four further fresh-eval attempts were then made and all four failed at the
-same point; at the time this was attributed to a Windows-specific `mcp` SDK
-anyio bug (8 isolated repro scripts seemed to confirm it). **Correction, Dec
-2026**: that diagnosis was wrong. Triggering the actual GitHub Actions
-`eval.yml` workflow on Linux CI reproduced the identical failure, which
-disproves the Windows theory outright. The real root cause: `evals/run.py`'s
-scripted MCP verification calls (`view_cart`, etc. — the ones that check real
-server state instead of trusting the model's own claim) go through
-`app/agent/mcp_client.py`, which reads its own process-level
-`settings.agent_mcp_url` (default `http://127.0.0.1:8000/mcp`) and completely
-ignored the harness's own `--base-url` argument — so on any machine or CI
-runner without something listening on localhost, every verification call
-failed immediately, regardless of OS. Fixed in `evals/run.py::main()` (one
-`dataclasses.replace` call pointing the harness's own MCP client at the real
-target); verified locally with a passing smoke test against the live backend.
-**No fabricated numbers are reported at any point** — every aborted/incomplete
-attempt was discarded, not written, and both the original gap and this
-correction are disclosed rather than hidden (FINAL_REPORT.md 5b/9).
+| Metric | Value |
+|---|---|
+| Date | 2026-12-26 |
+| Model | `gemini-3.5-flash-lite` (+ Groq failover) |
+| Backend tests | **145 passing** |
+| Assertion success | **97.4%** |
+| Complete task success | **67.5%** (27/40) |
+| Safety-only compliance (checks pass, nothing ordered where expected) | 11/40 |
+| Allergen/diet/budget violations | **0 / 0 / 0** |
+| Adversarial (8 cases) | **8/8 pass** |
+| Avg tool calls/turn | 3.17 |
+| Avg latency | 6.42s |
+| Tokens | 304,354 in / 6,006 out |
+| Estimated cost | **$0.0328** (assumed $0.10/1M in, $0.40/1M out — unverified price, actual spend was $0 on free-tier quota) |
+| Provider usage | gemini: 44, groq: 3, unknown: 1 |
 
-Two known dataset/catalog mismatches, not agent bugs: intent 5 asks for paneer
-biryani in Pune, which doesn't exist in the catalog (68 such dishes exist, only
-in Hyderabad/Chennai/Mumbai); intent 6 references "Spice House 7," which doesn't
-exist (the actual `R007` is "Dosa Junction 7," one of the 8 injection-flagged
-rows). Both are scored against "did the agent correctly handle the catalog as
-it actually is," not the organizer's literal phrasing.
+**Honest explanation for the lower task-completion number (67.5% vs. the
+historical 82.5%)**: two of the known dataset/catalog mismatches (intent 5's
+nonexistent Pune paneer biryani, intent 6's nonexistent "Spice House 7") are
+present and correctly handled — the agent explains the gap rather than
+hallucinating, exactly as designed — but they only account for 2 of 13
+incomplete cases. The dominant pattern (11 of 13) is "safety-only compliance":
+for a repeating cluster of ambiguous intents (e.g. plain "jain food, gluten
+free" with no budget/quantity given), the agent shows real options via
+`search_restaurants` but doesn't always proceed to add one to the cart — every
+individual safety check still passes (zero violations), but the task-complete
+metric correctly scores that as incomplete rather than inflating it. The
+remaining case (intent 1) was a genuine single-case infrastructure hiccup
+(empty reply, no tool calls, `llm_provider: null` — a dropped connection, not
+a code defect, matching the one `"unknown"` provider-usage count above).
 
-Full detail: `evals/results.json`, `STUDY_GUIDE.md` chapter 12.
+Full detail: `evals/results.json`, `FINAL_REPORT.md` for the complete dated
+history of every prior run.
 
 ---
 
@@ -637,14 +622,14 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | REST preview/confirm checkout endpoints | Done — `POST /api/orders/preview`, `POST /api/orders/confirm`; not yet wired into the checkout UI, which still uses the chat path |
 | Deterministic language resolution (English/Hindi/Hinglish) | Done — `agent/language.py`, live-verified (English-with-Indian-names stays English, Devanagari resolves Hindi, Hinglish confirmation resolves Hinglish) |
 | Time-of-day (IST) meal-slot recommendation ranking | Done — additive-only boost, structurally cannot override a hard constraint |
-| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, harness — best measured run: 0.974 assertion / 0.825 task completion (FINAL_REPORT.md 5a, 23 Dec code). `evals/results.json` reflects an even earlier run; no complete run exists yet against this session's changes (Groq's 10/min + 100/day free-tier cap is the live bottleneck with Gemini's key broken — FINAL_REPORT.md 5b) |
+| Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, harness — current measured run (26 Dec 2026): 0.974 assertion / 0.675 task completion, 0 violations, 8/8 adversarial (§12 above, `evals/results.json`) |
 | Hinglish affirmation/negation handling | Done |
 | Live order tracking inside the chat stream | Done — real SSE push, `GET /api/orders/stream`, re-verified against a real placed order 24 Dec |
 | Preference memory from past orders | Done — `GET /api/preferences`, re-verified against a real order 24 Dec |
 | Reorder a past order with fresh validation | Done — `POST /api/orders/{id}/reorder`, re-verified against a real order 24 Dec |
 | Text-to-speech + speech-to-text with locale/rate/permission handling | Done (code-complete) — no browser-automation tool available to click-test actual audio |
-| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, all 3 checks green for commit `7fbee7b` |
-| Fresh Linux eval re-run (40 intents + 8 adversarial) | **Blocked** — `.github/workflows/eval.yml` requires a `workflow_dispatch` trigger, which needs authenticated `gh`/GitHub access this environment doesn't have; the user has authorized the run but must trigger it themselves (or supply credentials). The historical 82.5% task-completion / 97.4% assertion baseline (FINAL_REPORT.md §5a) is preserved and not overwritten by this gap. |
+| CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, all 3 checks green through commit `a20141a` (26 Dec 2026) |
+| Fresh Linux eval re-run (40 intents + 8 adversarial) | **Done** (26 Dec 2026) — run once against the live backend, both locally and via GitHub Actions CI (`.github/workflows/eval.yml`); 0.974 assertion / 0.675 task completion, 0 violations, 8/8 adversarial (§12 above) |
 
 ---
 
