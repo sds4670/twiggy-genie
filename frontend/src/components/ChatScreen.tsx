@@ -1,18 +1,45 @@
+import {
+  Compass,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  Package,
+  Plus,
+  RotateCcw,
+  Send,
+  Settings,
+  Square,
+  Users as UsersIcon,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, cartFromEvent, createGroupOrder, getCart, getPreferences, streamChat } from '../api'
+import { ApiError, cartFromEvent, createGroupOrder, getCart, getPreferences, searchRestaurants, streamChat } from '../api'
 import { speak, speechSynthesisSupported, stopSpeaking, type GenieLanguage } from '../lib/speak'
 import { loadVoicePrefs, saveVoicePrefs, type LanguagePref } from '../lib/voicePrefs'
 import { MessageText } from '../lib/markdown'
-import type { Cart, ChatMessage, OrderStatus, Preferences, PreviewStatus, User } from '../types'
+import type { Cart, ChatMessage, OrderStatus, Preferences, PreviewStatus, SearchDish, User } from '../types'
 import { CartDrawer } from './CartDrawer'
 import { CartPanel } from './CartPanel'
 import { DiscoverPanel } from './DiscoverPanel'
 import { OrderHistory } from './OrderHistory'
 import { OrderTracking } from './OrderTracking'
 import { ProfileEditor } from './ProfileEditor'
-import { ResultCards } from './ResultCards'
+import { DishCard, ResultCards } from './ResultCards'
 import { ToolCallTrace } from './ToolCallTrace'
 import { VoiceButton } from './VoiceButton'
+
+// Sidebar/bottom-nav items shared between desktop and mobile -- each maps to
+// an action already implemented elsewhere (CartDrawer, DiscoverPanel,
+// ProfileEditor, or the real startGroupOrder flow), never a dead button.
+type NavItem = 'chat' | 'explore' | 'orders' | 'group' | 'preferences'
+
+const NAV_ITEMS: { key: NavItem; label: string; icon: typeof Compass }[] = [
+  { key: 'explore', label: 'Explore food', icon: Compass },
+  { key: 'orders', label: 'My orders', icon: Package },
+  { key: 'group', label: 'Group orders', icon: UsersIcon },
+  { key: 'preferences', label: 'Preferences', icon: Settings },
+]
 
 const LANGUAGE_OPTIONS: { value: LanguagePref; label: string }[] = [
   { value: 'auto', label: 'Auto' },
@@ -21,18 +48,14 @@ const LANGUAGE_OPTIONS: { value: LanguagePref; label: string }[] = [
   { value: 'hinglish', label: 'Hinglish' },
 ]
 
-// Category shortcuts straight from the real dataset's cuisines (services/search.py's
-// `cuisine` filter), plus the two most common constraint-only asks -- never an
-// invented category the catalog doesn't actually have.
-const CATEGORY_SHORTCUTS = [
-  { label: 'Biryani', prompt: 'Show me biryani' },
-  { label: 'South Indian', prompt: 'Show me South Indian food' },
-  { label: 'Chinese', prompt: 'Show me Chinese food' },
-  { label: 'North Indian', prompt: 'Show me North Indian food' },
-  { label: 'Street food', prompt: 'Show me street food' },
-  { label: 'Desserts', prompt: 'Show me desserts' },
-  { label: 'Under \u20b9300', prompt: 'Show me food under \u20b9300' },
-  { label: 'Quick delivery', prompt: 'Show me something that delivers quickly' },
+// Each sends real natural-language text through the same send() path as
+// anything typed by hand -- the agent decides what to do with it exactly as
+// it would any other message, no shortcut logic of its own.
+const SUGGESTED_PROMPTS = [
+  'Find spicy food under \u20b9300',
+  'Something healthy and quick',
+  'Show vegetarian options',
+  'Find something for dinner',
 ]
 
 // Tool calls that mutate server state -- if one of these actually completed
@@ -83,6 +106,9 @@ export function ChatScreen({
   const [profileOpen, setProfileOpen] = useState(false)
   const [discoverOpen, setDiscoverOpen] = useState(false)
   const [preferences, setPreferences] = useState<Preferences | null>(null)
+  const [recommendations, setRecommendations] = useState<
+    { dish: SearchDish; restaurantName: string; cuisine: string }[]
+  >([])
   const [voicePrefs, setVoicePrefsState] = useState(() => loadVoicePrefs())
   const [replyLanguage, setReplyLanguage] = useState<GenieLanguage>('en')
   const [speaking, setSpeaking] = useState(false)
@@ -115,6 +141,20 @@ export function ChatScreen({
     getPreferences(token)
       .then(setPreferences)
       .catch(() => setPreferences(null))
+  }, [token])
+
+  useEffect(() => {
+    // A few genuinely available dishes for the empty-state welcome screen --
+    // the same deterministic services/search.py path DiscoverPanel and the
+    // agent's own search_restaurants tool use, never an invented suggestion.
+    searchRestaurants(token, { min_rating: 4.5, limit: 2 })
+      .then((res) => {
+        const picked = res.restaurants
+          .flatMap((r) => r.dishes.slice(0, 1).map((dish) => ({ dish, restaurantName: r.name, cuisine: r.cuisine })))
+          .slice(0, 2)
+        setRecommendations(picked)
+      })
+      .catch(() => setRecommendations([]))
   }, [token])
 
   useEffect(() => {
@@ -272,6 +312,27 @@ export function ChatScreen({
     }
   }
 
+  // The sidebar/bottom-nav "Group order" entry: reuses the exact same
+  // startGroupOrder() the cart panel's own button calls (no separate/fake
+  // flow) -- it only needs a restaurant already in the cart, same
+  // precondition as that button, so when there isn't one yet it says so
+  // instead of showing a non-functional control.
+  function navToGroupOrder() {
+    if (cart?.restaurant_id) {
+      startGroupOrder(cart.restaurant_id)
+    } else {
+      pushSystemMessage('Add something to your cart first, then start a group order for that restaurant.')
+    }
+  }
+
+  function handleNav(item: NavItem) {
+    if (item === 'explore') setDiscoverOpen(true)
+    else if (item === 'orders') setDrawerOpen(true)
+    else if (item === 'group') navToGroupOrder()
+    else if (item === 'preferences') setProfileOpen(true)
+    // 'chat' is the always-visible main view -- nothing to open.
+  }
+
   const ordersPanel = (
     <>
       <CartPanel
@@ -292,9 +353,9 @@ export function ChatScreen({
   )
 
   return (
-    <div className="flex min-h-screen flex-col bg-cream-50">
+    <div className="flex min-h-screen flex-col bg-cream-50 pb-16 lg:pb-0">
       <header className="flex items-center justify-between border-b border-neutral-200/70 bg-white px-4 py-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 lg:hidden">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-base">
             &#127859;
           </span>
@@ -303,7 +364,15 @@ export function ChatScreen({
             <p className="text-xs text-neutral-500">Powered by Genie AI</p>
           </div>
         </div>
+        <h2 className="hidden font-display text-sm font-semibold text-neutral-900 lg:block">Genie chat</h2>
         <div className="flex items-center gap-1.5 sm:gap-3">
+          <button
+            onClick={() => setProfileOpen(true)}
+            title="Change your city and delivery address"
+            className="hidden items-center gap-1 text-xs text-neutral-500 hover:text-orange-600 sm:flex"
+          >
+            <MapPin size={14} /> {user.city}
+          </button>
           <select
             value={voicePrefs.language}
             onChange={(e) => setVoicePrefs({ language: e.target.value as LanguagePref })}
@@ -328,9 +397,9 @@ export function ChatScreen({
                   }
                 }}
                 title={voiceOutputOn ? 'Voice replies on -- click to mute' : 'Turn on voice replies'}
-                className={'text-xs ' + (voiceOutputOn ? 'text-orange-600' : 'text-neutral-400 hover:text-neutral-600')}
+                className={voiceOutputOn ? 'text-orange-600' : 'text-neutral-400 hover:text-neutral-600'}
               >
-                {voiceOutputOn ? '\u{1F50A}' : '\u{1F507}'}
+                {voiceOutputOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
               </button>
               {voiceOutputOn && (
                 <select
@@ -352,9 +421,9 @@ export function ChatScreen({
                     setSpeaking(false)
                   }}
                   title="Stop speaking"
-                  className="text-xs text-neutral-400 hover:text-neutral-600"
+                  className="text-neutral-400 hover:text-neutral-600"
                 >
-                  &#9209;
+                  <Square size={14} />
                 </button>
               ) : (
                 voiceOutputOn &&
@@ -362,9 +431,9 @@ export function ChatScreen({
                   <button
                     onClick={() => speakText(lastAssistantText.current, replyLanguage)}
                     title="Replay last reply"
-                    className="text-xs text-neutral-400 hover:text-neutral-600"
+                    className="text-neutral-400 hover:text-neutral-600"
                   >
-                    &#8635;
+                    <RotateCcw size={14} />
                   </button>
                 )
               )}
@@ -372,29 +441,13 @@ export function ChatScreen({
           )}
           <button
             onClick={() => setProfileOpen(true)}
-            className="hidden items-center gap-1 text-xs text-neutral-500 hover:text-orange-600 sm:flex"
+            title={`${user.name || user.email} -- edit profile`}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100 text-xs font-semibold text-orange-700"
           >
-            &#128205; {user.city}
-            <span className="text-neutral-300">&middot;</span>
-            edit
+            {(user.name || user.email || '?')[0]?.toUpperCase()}
           </button>
-          <button
-            onClick={() => setDiscoverOpen(true)}
-            title="Browse restaurants with filters -- no chat message needed"
-            className="text-xs text-neutral-400 hover:text-neutral-600"
-          >
-            Explore food
-          </button>
-          <button
-            onClick={newConversation}
-            disabled={messages.length === 0}
-            title="Start a new conversation (your cart and orders are unaffected)"
-            className="text-xs text-neutral-400 hover:text-neutral-600 disabled:opacity-40"
-          >
-            New chat
-          </button>
-          <button onClick={onLogout} className="text-xs text-neutral-400 hover:text-neutral-600">
-            Log out
+          <button onClick={onLogout} title="Log out" className="text-neutral-400 hover:text-neutral-600">
+            <LogOut size={16} />
           </button>
         </div>
       </header>
@@ -419,39 +472,95 @@ export function ChatScreen({
         </div>
       )}
 
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-4 md:flex-row">
+      <div className="flex flex-1">
+        <aside className="hidden w-56 shrink-0 flex-col border-r border-neutral-200/70 bg-white lg:flex">
+          <div className="flex items-center gap-2 px-4 py-4">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-base">
+              &#127859;
+            </span>
+            <span className="font-display text-base font-semibold tracking-tight text-neutral-900">twiggy</span>
+          </div>
+          <div className="px-3">
+            <button
+              onClick={newConversation}
+              disabled={messages.length === 0}
+              title="Start a new conversation (your cart and orders are unaffected)"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-orange-600 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              <Plus size={16} /> New chat
+            </button>
+          </div>
+          <nav className="mt-4 flex-1 space-y-0.5 px-3">
+            <div className="flex items-center gap-2.5 rounded-lg bg-orange-50 px-3 py-2 text-sm font-medium text-orange-700">
+              <MessageCircle size={16} /> Genie chat
+            </div>
+            {NAV_ITEMS.map((n) => (
+              <button
+                key={n.key}
+                onClick={() => handleNav(n.key)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-neutral-600 transition-colors hover:bg-cream-100 hover:text-neutral-900"
+              >
+                <n.icon size={16} /> {n.label}
+              </button>
+            ))}
+          </nav>
+          <button
+            onClick={onLogout}
+            className="mx-3 mb-4 flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-cream-100 hover:text-neutral-600"
+          >
+            <LogOut size={16} /> Log out
+          </button>
+        </aside>
+
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-4 lg:flex-row">
         <div className="flex flex-1 flex-col rounded-2xl border border-neutral-200/70 bg-white shadow-sm">
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
             {messages.length === 0 && (
-              <div className="space-y-3 py-4">
+              <div className="space-y-4 py-4">
                 <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-50 text-xl">
                   &#10024;
                 </span>
                 <p className="font-display text-lg font-medium text-neutral-800">
-                  Hi{user.name ? ` ${user.name}` : ''}, what are you craving?
+                  Hi{user.name ? ` ${user.name}` : ''}, what are you craving today?
                 </p>
                 <p className="text-sm text-neutral-400">
                   Ask in plain English or Hinglish -- Genie will never relax your diet or allergy limits.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {usualDish && (
+                  <button
+                    onClick={() => send(usualDish ? `Order me my usual, ${usualDish.name}` : 'Order my usual meal')}
+                    className="rounded-full border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-700 transition-colors hover:border-orange-400"
+                  >
+                    &#11088; {usualDish ? `Order your usual: ${usualDish.name}` : 'Order my usual meal'}
+                  </button>
+                  {SUGGESTED_PROMPTS.map((p) => (
                     <button
-                      onClick={() => send(`Order me my usual, ${usualDish.name}`)}
-                      className="rounded-full border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-700 transition-colors hover:border-orange-400"
-                    >
-                      &#11088; Order your usual: {usualDish.name}
-                    </button>
-                  )}
-                  {CATEGORY_SHORTCUTS.map((c) => (
-                    <button
-                      key={c.label}
-                      onClick={() => send(c.prompt)}
+                      key={p}
+                      onClick={() => send(p)}
                       className="rounded-full border border-neutral-200 bg-cream-50 px-3 py-1.5 text-xs text-neutral-600 transition-colors hover:border-orange-300 hover:text-orange-600"
                     >
-                      {c.label}
+                      {p}
                     </button>
                   ))}
                 </div>
+                {recommendations.length > 0 && (
+                  <div className="pt-1">
+                    <p className="mb-2 text-xs font-medium text-neutral-500">Popular right now</p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {recommendations.map((r) => (
+                        <DishCard
+                          key={r.dish.dish_id}
+                          dish={r.dish}
+                          restaurantName={r.restaurantName}
+                          cuisine={r.cuisine}
+                          token={token}
+                          onCartChange={setCart}
+                          busy={busy}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             {messages.map((m, i) => {
@@ -535,12 +644,13 @@ export function ChatScreen({
               aria-label="Send"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-600 text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              &#10148;
+              <Send size={16} />
             </button>
           </form>
         </div>
 
-        <div className="hidden w-72 shrink-0 space-y-4 md:block">{ordersPanel}</div>
+        <div className="hidden w-72 shrink-0 space-y-4 lg:block">{ordersPanel}</div>
+      </div>
       </div>
 
       {profileOpen && (
@@ -567,17 +677,49 @@ export function ChatScreen({
         </div>
       )}
 
-      {cartCount > 0 && (
+      <nav className="fixed inset-x-0 bottom-0 z-20 flex items-stretch border-t border-neutral-200 bg-white lg:hidden">
+        <button
+          onClick={newConversation}
+          disabled={messages.length === 0}
+          className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-neutral-500 disabled:opacity-50"
+        >
+          <Plus size={18} />
+          New
+        </button>
+        <button
+          onClick={() => setDiscoverOpen(true)}
+          className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-neutral-500"
+        >
+          <Compass size={18} />
+          Explore
+        </button>
         <button
           onClick={() => setDrawerOpen(true)}
-          className="fixed inset-x-4 bottom-4 z-10 flex items-center justify-between rounded-full bg-neutral-900 px-4 py-3 text-sm font-medium text-white shadow-lg md:hidden"
+          className="relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-neutral-500"
         >
-          <span>
-            View cart &middot; {cartCount} item{cartCount > 1 ? 's' : ''}
-          </span>
-          <span>&#8377;{cart?.total} &rsaquo;</span>
+          <Package size={18} />
+          Orders
+          {cartCount > 0 && (
+            <span className="absolute right-1/4 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-orange-600 px-1 text-[9px] font-semibold text-white">
+              {cartCount}
+            </span>
+          )}
         </button>
-      )}
+        <button
+          onClick={navToGroupOrder}
+          className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-neutral-500"
+        >
+          <UsersIcon size={18} />
+          Group
+        </button>
+        <button
+          onClick={() => setProfileOpen(true)}
+          className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-neutral-500"
+        >
+          <Settings size={18} />
+          Preferences
+        </button>
+      </nav>
       <CartDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
         {ordersPanel}
       </CartDrawer>

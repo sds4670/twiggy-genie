@@ -1,3 +1,4 @@
+import { Mic, MicOff } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { SPEECH_LOCALE, type GenieLanguage } from '../lib/speak'
 
@@ -39,9 +40,9 @@ export function VoiceButton({
     return (
       <span
         title="Voice input isn't supported in this browser -- try Chrome or Edge, or type instead"
-        className="flex h-9 w-9 shrink-0 items-center justify-center text-sm text-neutral-300"
+        className="flex h-9 w-9 shrink-0 items-center justify-center text-neutral-300"
       >
-        &#x1F3A4;
+        <MicOff size={18} />
       </span>
     )
   }
@@ -84,11 +85,11 @@ export function VoiceButton({
         aria-pressed={listening}
         title={listening ? 'Stop listening' : 'Speak your order'}
         className={
-          'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm disabled:opacity-50 ' +
+          'flex h-9 w-9 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ' +
           (listening ? 'bg-orange-50 text-orange-600' : 'text-neutral-400 hover:text-neutral-600')
         }
       >
-        {listening ? '\u25cf' : '\u{1F3A4}'}
+        <Mic size={18} />
       </button>
       {listening && (
         <span className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium text-orange-500">
