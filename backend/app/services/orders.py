@@ -73,8 +73,11 @@ def preview_order(db: Session, user: User) -> dict:
                         expires_at=utcnow() + timedelta(minutes=CONFIRMATION_TTL_MIN))
     db.add(conf)
     db.commit()
-    return {"confirmation_id": token, "expires_at": conf.expires_at, "total": total, "eta_min": eta,
-            "requires_high_value_ack": conf.requires_high_value_ack}
+    # The DB column stays a naive UTC datetime (CLAUDE.md convention); format as
+    # an explicit UTC ISO string only here, at the output boundary both REST and
+    # MCP share, so neither adapter has to know or duplicate that it's UTC.
+    return {"confirmation_id": token, "expires_at": conf.expires_at.isoformat() + "Z", "total": total,
+            "eta_min": eta, "requires_high_value_ack": conf.requires_high_value_ack}
 
 
 def place_order(db: Session, user: User, confirmation_id: str, acknowledge_high_value: bool = False) -> dict:

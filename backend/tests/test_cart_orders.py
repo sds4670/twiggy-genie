@@ -19,6 +19,19 @@ def test_allergen_item_rejected_at_add_to_cart(db):
     assert e.value.code == "ALLERGEN"
 
 
+def test_preview_order_expires_at_is_utc_iso_with_z_suffix(db):
+    # Task D of the Dec 2026 submission audit: the DB column stays a naive UTC
+    # datetime, but the frontend does `new Date(expiresAt)` -- without an
+    # explicit "Z"/offset, JS parses a bare ISO string as LOCAL time, not UTC,
+    # silently shifting the expiry check by the browser's own UTC offset.
+    u = make_user(db, city="Bengaluru")
+    add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
+    conf = preview_order(db, u)
+    assert conf["expires_at"].endswith("Z")
+    import datetime as dt
+    dt.datetime.fromisoformat(conf["expires_at"].removesuffix("Z"))  # parses cleanly
+
+
 def test_view_cart_includes_restaurant_name(db):
     u = make_user(db, city="Bengaluru")
     add_to_cart(db, u, dish_id=SAFE_DISH, quantity=1)
