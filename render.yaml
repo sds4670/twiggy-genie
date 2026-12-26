@@ -23,8 +23,7 @@ services:
       - key: GOOGLE_API_KEY
         sync: false  # set manually in the Render dashboard
       - key: AGENT_MCP_URL
-        value: https://twiggy-genie-backend.onrender.com/mcp  # Render assigns a random suffix
-        # unless the name is already free; check the actual URL after creation and update this.
+        value: https://twiggy-genie-backend-rmi5.onrender.com/mcp
 
 databases:
   - name: twiggy-genie-db
