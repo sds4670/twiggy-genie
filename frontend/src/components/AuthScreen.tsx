@@ -37,9 +37,9 @@ function BrandPanel() {
       </div>
       <div className="hidden overflow-hidden rounded-2xl shadow-[0_8px_24px_-8px_rgba(0,0,0,0.12)] sm:block">
         <img
-          src="/images/misc/auth-hero-thali.webp"
-          alt="A spread of Indian dishes"
-          className="h-52 w-full object-cover lg:h-64"
+          src="/images/hero-food.webp"
+          alt="A spread of Indian dishes (AI-generated representative image)"
+          className="aspect-[3/1] w-full object-cover"
         />
       </div>
       <ul className="space-y-2.5">
