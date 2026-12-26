@@ -17,7 +17,17 @@ const POLL_MS = 4000
  * finalize or cancel. All the real safety logic (diet/allergen tighten-only,
  * open-restaurant check, etc) lives in services/group_orders.py -- this page
  * is a thin view + form over the REST endpoints, same as every other panel. */
-export function GroupOrderPage({ token, user, groupToken }: { token: string; user: User; groupToken: string }) {
+export function GroupOrderPage({
+  token,
+  user,
+  groupToken,
+  onExit,
+}: {
+  token: string
+  user: User
+  groupToken: string
+  onExit: () => void
+}) {
   const [group, setGroup] = useState<GroupOrder | null>(null)
   const [menu, setMenu] = useState<MenuItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -94,7 +104,10 @@ export function GroupOrderPage({ token, user, groupToken }: { token: string; use
     }
   }
 
-  const shareUrl = `${window.location.origin}/group/${groupToken}`
+  // Query param, not /group/:token: a cold-opened path needs a server-side SPA
+  // rewrite Render's static hosting doesn't reliably apply, but `/` always
+  // resolves, so App.tsx reads `?group=` client-side instead.
+  const shareUrl = `${window.location.origin}/?group=${groupToken}`
 
   if (!group) {
     return (
@@ -109,9 +122,9 @@ export function GroupOrderPage({ token, user, groupToken }: { token: string; use
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-cream-50 p-4 text-center">
         <p className="font-display text-base font-semibold text-neutral-900">Added to your cart.</p>
         <p className="text-sm text-neutral-500">Open the app to preview and place the order.</p>
-        <a href="/" className="rounded-full bg-orange-600 px-4 py-2 text-sm font-medium text-white">
+        <button onClick={onExit} className="rounded-full bg-orange-600 px-4 py-2 text-sm font-medium text-white">
           Go to Twiggy
-        </a>
+        </button>
       </div>
     )
   }

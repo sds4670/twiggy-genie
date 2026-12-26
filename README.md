@@ -254,7 +254,7 @@ cancellable (`NOT_CANCELLABLE` otherwise).
 ## 5a. Bonus: group orders (shared link)
 
 A host picks a restaurant and gets a shareable link (`POST /api/group-orders`);
-anyone logged in who opens it (`/group/:token` in the frontend) can add their
+anyone logged in who opens it (`/?group=<token>` in the frontend) can add their
 own items under their own name. The host finalizes (`.../finalize`) into their
 own, must-be-empty Cart, then checks out through the **normal**
 `preview_order`/`place_order` flow unchanged.
@@ -648,6 +648,7 @@ See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
 | Evals (40 intents + 8 adversarial, honest two-metric reporting) | Done, harness — current measured run (26 Dec 2026): 0.974 assertion / 0.675 task completion, 0 violations, 8/8 adversarial (§12 above, `evals/results.json`) |
 | Hinglish affirmation/negation handling | Done |
 | Live order tracking inside the chat stream | Done — real SSE push, `GET /api/orders/stream`, re-verified against a real placed order 24 Dec |
+| Group orders (bonus): working live | Done — share link is `<frontend-url>/?group=<token>` (query param, not a nested path — Render's static hosting doesn't reliably apply an SPA rewrite for a cold-opened nested path, but `/` always resolves, so `App.tsx` reads `?group=` client-side; works from a signed-out cold open too, via a sessionStorage-held pending token that survives login/signup). Host creates a link, friends join and add their own items (diet/allergen tighten-only across participants, same rule as a single Cart), host finalizes into their own cart, then checks out through the normal, unmodified preview/place flow. REST-only, not a 9th MCP tool. See README §5a. |
 | Preference memory from past orders | Done — `GET /api/preferences`, re-verified against a real order 24 Dec |
 | Reorder a past order with fresh validation | Done — `POST /api/orders/{id}/reorder`, re-verified against a real order 24 Dec |
 | Text-to-speech + speech-to-text with locale/rate/permission handling | Done (code-complete) — no browser-automation tool available to click-test actual audio |

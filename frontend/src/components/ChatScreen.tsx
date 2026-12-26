@@ -264,7 +264,9 @@ export function ChatScreen({
   async function startGroupOrder(restaurantId: string) {
     try {
       const group = await createGroupOrder(token, restaurantId)
-      window.location.href = `/group/${group.token}`
+      // Query param, not /group/:token -- see App.tsx's comment: `/` always
+      // resolves without a server-side SPA rewrite, a nested path doesn't.
+      window.location.href = `/?group=${group.token}`
     } catch (err) {
       pushSystemMessage(err instanceof ApiError ? err.message : 'Could not start a group order')
     }
