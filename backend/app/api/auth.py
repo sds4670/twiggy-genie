@@ -64,7 +64,12 @@ class Signup(Profile):
 
 
 class Login(BaseModel):
-    email: EmailStr
+    # Plain str, not EmailStr: login already does a DB lookup + bcrypt verify
+    # regardless of format, so format strictness isn't a security property here
+    # -- and EmailStr rejects demo@twiggy.test outright (.test is an IANA
+    # special-use/reserved TLD), which would make the documented demo account
+    # unloginable through this exact endpoint.
+    email: str
     password: str = Field(max_length=72)
 
 

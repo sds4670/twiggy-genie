@@ -427,6 +427,22 @@ all passing**.
 
 ## 11. API and MCP client usage
 
+### Test logins
+
+A real, standing account exists on every deployment (created idempotently on
+app startup, same bcrypt path as a normal signup — see `main.py::_ensure_
+demo_user`), so a reviewer can log in without calling `/api/eval/token` or
+signing up:
+
+```bash
+curl -X POST http://localhost:8000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "demo@twiggy.test", "password": "Demo@12345"}'
+# -> {"token": "...", "user": {"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500, ...}}
+```
+
+Or use the frontend's own login form with the same credentials.
+
 ### Getting a token without signing up
 
 ```bash
