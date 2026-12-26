@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { cartFromEvent, getCart, getPreferences, streamChat } from '../api'
+import { ApiError, cartFromEvent, createGroupOrder, getCart, getPreferences, streamChat } from '../api'
 import { speak, speechSynthesisSupported, stopSpeaking, type GenieLanguage } from '../lib/speak'
 import { loadVoicePrefs, saveVoicePrefs, type LanguagePref } from '../lib/voicePrefs'
 import { MessageText } from '../lib/markdown'
@@ -261,6 +261,15 @@ export function ChatScreen({
   const cartCount = cart?.items.reduce((n, it) => n + it.quantity, 0) ?? 0
   const usualDish = preferences?.top_dishes[0]
 
+  async function startGroupOrder(restaurantId: string) {
+    try {
+      const group = await createGroupOrder(token, restaurantId)
+      window.location.href = `/group/${group.token}`
+    } catch (err) {
+      pushSystemMessage(err instanceof ApiError ? err.message : 'Could not start a group order')
+    }
+  }
+
   const ordersPanel = (
     <>
       <CartPanel
@@ -273,6 +282,7 @@ export function ChatScreen({
         budget={user.budget}
         address={user.address}
         loading={cartLoading}
+        onStartGroupOrder={startGroupOrder}
       />
       <OrderTracking token={token} onStatusChange={handleOrderStatusChange} />
       <OrderHistory token={token} onCartChange={setCart} onReordered={handleReordered} />

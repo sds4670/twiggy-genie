@@ -251,6 +251,29 @@ cancellable (`NOT_CANCELLABLE` otherwise).
 
 ---
 
+## 5a. Bonus: group orders (shared link)
+
+A host picks a restaurant and gets a shareable link (`POST /api/group-orders`);
+anyone logged in who opens it (`/group/:token` in the frontend) can add their
+own items under their own name. The host finalizes (`.../finalize`) into their
+own, must-be-empty Cart, then checks out through the **normal**
+`preview_order`/`place_order` flow unchanged.
+
+- **REST-only, not a 9th MCP tool** (CLAUDE.md #2 fixes exactly 8) — a shared
+  link is inherently a flow a non-chat friend can open, so it doesn't belong in
+  the agent's tool set.
+- **Diet/allergen tighten-only across participants**, the same rule as a single
+  Cart (CLAUDE.md #4): each join folds that person's own diet/allergens into
+  the group's merged constraint via `services/constraints.py`'s existing
+  `stricter_diet`/allergen-union logic — never loosened. If tightening would
+  retroactively conflict with an item someone already added, the join/add is
+  rejected (`GROUP_CONSTRAINT_CONFLICT`) rather than silently dropping their
+  item.
+- Business logic lives in `services/group_orders.py`; REST wrapper in
+  `api/group_orders.py`. See `backend/tests/test_group_orders.py` (7 tests).
+
+---
+
 ## 6. Database overview
 
 9 tables — see `ARCHITECTURE.md` §6 for the full ER diagram. In short:

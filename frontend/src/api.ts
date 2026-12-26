@@ -1,4 +1,4 @@
-import type { Cart, MenuResult, Order, OrderStatus, Preferences, SearchRestaurantsResult, User } from './types'
+import type { Cart, GroupOrder, MenuResult, Order, OrderStatus, Preferences, SearchRestaurantsResult, User } from './types'
 
 const BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
@@ -217,4 +217,39 @@ export async function* streamOrderStatus(token: string, orderId?: string): Async
 
 export function cartFromEvent(data: Record<string, unknown>): Cart {
   return data as unknown as Cart
+}
+
+// ---- Group orders (shared-link, REST-only -- CLAUDE.md #2: not an MCP tool) ----
+
+export function createGroupOrder(token: string, restaurantId: string): Promise<GroupOrder> {
+  return request('/api/group-orders', token, { method: 'POST', body: JSON.stringify({ restaurant_id: restaurantId }) })
+}
+
+export function getGroupOrder(token: string, groupToken: string): Promise<GroupOrder> {
+  return request(`/api/group-orders/${encodeURIComponent(groupToken)}`, token)
+}
+
+export function addGroupOrderItem(
+  token: string,
+  groupToken: string,
+  body: { dish_id: string; quantity?: number },
+): Promise<GroupOrder> {
+  return request(`/api/group-orders/${encodeURIComponent(groupToken)}/items`, token, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function removeGroupOrderItem(token: string, groupToken: string, itemId: string): Promise<GroupOrder> {
+  return request(`/api/group-orders/${encodeURIComponent(groupToken)}/items/${encodeURIComponent(itemId)}`, token, {
+    method: 'DELETE',
+  })
+}
+
+export function finalizeGroupOrder(token: string, groupToken: string): Promise<Cart> {
+  return request(`/api/group-orders/${encodeURIComponent(groupToken)}/finalize`, token, { method: 'POST' })
+}
+
+export function cancelGroupOrder(token: string, groupToken: string): Promise<{ token: string; status: string }> {
+  return request(`/api/group-orders/${encodeURIComponent(groupToken)}/cancel`, token, { method: 'POST' })
 }

@@ -92,6 +92,36 @@ class CartItem(Base):
     __table_args__ = (CheckConstraint("quantity > 0"),)
 
 
+class GroupOrder(Base):
+    """A shared-link group order: a host picks a restaurant, friends join via
+    the link and add their own items, host finalizes into their own Cart (then
+    checks out through the normal preview/place flow, unchanged). Diet/allergen
+    constraints here are tighten-only across every participant, same rule as a
+    single Cart (CLAUDE.md #4) -- see services/group_orders.py."""
+    __tablename__ = "group_orders"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    token_hash: Mapped[str] = mapped_column(String, unique=True)  # sha256 of the shared-link secret
+    host_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    status: Mapped[str] = mapped_column(String, default="open")  # open|locked|cancelled
+    required_diet: Mapped[str | None] = mapped_column(String, nullable=True)
+    extra_allergens: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    items: Mapped[list["GroupOrderItem"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+
+class GroupOrderItem(Base):
+    __tablename__ = "group_order_items"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    group_order_id: Mapped[str] = mapped_column(ForeignKey("group_orders.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    user_name: Mapped[str] = mapped_column(String, default="")
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
+    quantity: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("quantity > 0"),)
+
+
 class Confirmation(Base):
     __tablename__ = "confirmations"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)

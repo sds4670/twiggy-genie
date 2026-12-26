@@ -18,6 +18,7 @@ export function CartPanel({
   budget,
   address,
   loading,
+  onStartGroupOrder,
 }: {
   token: string
   cart: Cart | null
@@ -28,6 +29,9 @@ export function CartPanel({
   budget: number | null
   address?: string
   loading?: boolean
+  /** Bonus: group orders via a shared link (REST-only, see
+   * services/group_orders.py) -- starts one for the cart's own restaurant. */
+  onStartGroupOrder?: (restaurantId: string) => void
 }) {
   const [clearing, setClearing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -98,9 +102,19 @@ export function CartPanel({
       ) : (
         <>
           {cart?.restaurant_name && (
-            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-neutral-500">
-              <span className="text-orange-500">&#127860;</span> {cart.restaurant_name}
-            </p>
+            <div className="mb-2.5 flex items-center justify-between gap-1.5">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-neutral-500">
+                <span className="text-orange-500">&#127860;</span> {cart.restaurant_name}
+              </p>
+              {onStartGroupOrder && cart.restaurant_id && (
+                <button
+                  onClick={() => onStartGroupOrder(cart.restaurant_id!)}
+                  className="text-[11px] font-medium text-orange-600 hover:text-orange-700"
+                >
+                  Start group order
+                </button>
+              )}
+            </div>
           )}
           <ul className="space-y-2.5">
             {items.map((it) => (

@@ -70,6 +70,31 @@ export interface Preferences {
   favorite_restaurant_id: string | null
 }
 
+export interface GroupOrderItem {
+  item_id: string
+  dish_id: string
+  name: string
+  quantity: number
+  unit_price: number
+  subtotal: number
+  added_by: string
+  user_id: string
+}
+
+export interface GroupOrder {
+  token: string
+  status: 'open' | 'locked' | 'cancelled'
+  restaurant_id: string
+  restaurant_name: string
+  is_host: boolean
+  host_user_id: string
+  required_diet: string | null
+  extra_allergens: string[]
+  items: GroupOrderItem[]
+  total: number
+  expires_at: string
+}
+
 export type Role = 'user' | 'assistant'
 
 export interface ToolCall {
