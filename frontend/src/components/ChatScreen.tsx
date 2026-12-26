@@ -300,7 +300,7 @@ export function ChatScreen({
           </span>
           <div>
             <h1 className="font-display text-base font-semibold tracking-tight text-neutral-900">twiggy</h1>
-            <p className="text-xs text-neutral-400">Powered by Genie AI</p>
+            <p className="text-xs text-neutral-500">Powered by Genie AI</p>
           </div>
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3">
@@ -383,7 +383,7 @@ export function ChatScreen({
             title="Browse restaurants with filters -- no chat message needed"
             className="text-xs text-neutral-400 hover:text-neutral-600"
           >
-            Browse
+            Explore food
           </button>
           <button
             onClick={newConversation}
@@ -400,7 +400,7 @@ export function ChatScreen({
       </header>
       {(user.diet !== 'nonveg' || (user.allergens?.length ?? 0) > 0 || user.budget != null) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200/70 bg-cream-100/60 px-4 py-1.5">
-          <span className="text-[11px] text-neutral-400">Genie always respects:</span>
+          <span className="text-[11px] text-neutral-500">Genie always respects:</span>
           {user.diet !== 'nonveg' && (
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-700">
               {user.diet}
@@ -557,7 +557,7 @@ export function ChatScreen({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-display text-sm font-semibold text-neutral-900">Browse restaurants</h3>
+              <h3 className="font-display text-sm font-semibold text-neutral-900">Explore food</h3>
               <button onClick={() => setDiscoverOpen(false)} className="text-xs text-neutral-400 hover:text-neutral-600">
                 Close
               </button>

@@ -80,7 +80,7 @@ export function DiscoverPanel({
         <input
           type="number"
           min={1}
-          placeholder="Max \u20b9"
+          placeholder="Max ₹"
           value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)}
           className="w-20 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-xs text-neutral-700"
