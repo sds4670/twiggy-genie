@@ -9,7 +9,7 @@ a human first seeing a real price and saying yes. Built for India AI Open, Round
 [![Agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraph/)
 [![MCP](https://img.shields.io/badge/MCP-8%20tools-blue)](https://modelcontextprotocol.io/)
 [![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20TS-61DAFB)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/backend%20tests-145%20passing-success)](#testing-and-evaluation)
+[![Tests](https://img.shields.io/badge/backend%20tests-152%20passing-success)](#testing-and-evaluation)
 [![Deployed](https://img.shields.io/badge/deployed-Render-46E3B7)](#deployment)
 
 ---
@@ -443,7 +443,7 @@ npm run dev
 `LLM_MAX_RETRIES` (default `2`, lower than the SDK default of 6, so a doomed
 call fails fast instead of eating latency on retries that cannot succeed).
 
-Run tests: `cd backend && ./.venv/Scripts/python -m pytest -q` — **145 tests,
+Run tests: `cd backend && ./.venv/Scripts/python -m pytest -q` — **152 tests,
 all passing** (26 Dec 2026).
 
 ---
@@ -524,7 +524,7 @@ as the MCP path for all 11 scenarios audited in the Dec 2026 sprint.
 
 ## 12. Testing and evaluation
 
-**Unit/integration tests**: 145 passing (`backend/tests/`, 26 Dec 2026), covering constraint
+**Unit/integration tests**: 152 passing (`backend/tests/`, 26 Dec 2026), covering constraint
 validation, cart concurrency, confirmation lifecycle (reuse, expiry, wrong user,
 forged id, stale cart, price change), cross-city/closed-restaurant rejection
 (including re-validation at placement if a restaurant closes *after* add-to-cart),
@@ -558,7 +558,7 @@ dated history in `FINAL_REPORT.md`, not as current status.
 |---|---|
 | Date | 2026-12-26 |
 | Model | `gemini-3.5-flash-lite` (+ Groq failover) |
-| Backend tests | **145 passing** |
+| Backend tests | **152 passing** |
 | Assertion success | **97.4%** |
 | Complete task success | **67.5%** (27/40) |
 | Safety-only compliance (checks pass, nothing ordered where expected) | 11/40 |
@@ -596,8 +596,8 @@ Render, free tier throughout: backend web service (Docker, auto-deploys on
 every push to `main`), a free Postgres instance, and a static site for the
 built frontend. `backend/Dockerfile` + `render.yaml` describe the exact build;
 `docker-compose.yml` reproduces the same stack (Postgres + backend) locally.
-See `ARCHITECTURE.md` §14 for the full deployment diagram and §13 of
-`STUDY_GUIDE.md` for cold-start/quota/scaling limitations.
+See `ARCHITECTURE.md` §14 for the full deployment diagram; cold-start, quota
+and scaling limitations are covered in §14 below.
 
 ---
 
@@ -674,12 +674,5 @@ dated log of what was built, what broke, and how each bug was found and fixed:
 
 - **`ARCHITECTURE.md`** — 15 diagrams, component-by-component, with failure
   modes and source-file references.
-- **`STUDY_GUIDE.md`** — a from-scratch, 15-chapter technical explanation
-  (LLMs, MCP, LangGraph, databases, security, delivery math, evaluation
-  methodology) written to prepare for an interview.
-- **`INTERVIEW_PREP.md`** — 100+ project-specific Q&A, a 30-second pitch, a
-  5-minute architecture walkthrough, and a demo script.
-- **`CODEBASE_WALKTHROUGH.md`** — every source file, what it's for, and a
-  recommended reading order.
 - **`SPEC.md`** / **`PLAN.md`** — the original technical spec and the full,
   dated build log.

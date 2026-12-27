@@ -15,7 +15,7 @@ full honest explanation of the task-completion number.
 
 | Metric | Value | Date |
 |---|---|---|
-| Backend tests | **145 passing** | 2026-12-26 |
+| Backend tests | **152 passing** | 2026-12-27 |
 | Assertion success | **97.4%** | 2026-12-26 |
 | Complete task success | **67.5%** (27/40) | 2026-12-26 |
 | Allergen/diet/budget violations | **0 / 0 / 0** | 2026-12-26 |
