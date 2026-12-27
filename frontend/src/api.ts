@@ -26,6 +26,19 @@ async function request<T>(path: string, token: string | null, init: RequestInit 
   return res.json()
 }
 
+/** Cheap, unauthenticated readiness probe -- used to detect a Render
+ * free-tier cold start before the user's first real request hits it. Never
+ * throws: a failure (network error, timeout, 5xx) just means "not ready
+ * yet", not an application error. */
+export async function checkHealth(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/health`, { signal })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 export interface AuthResult {
   token: string
   user: User

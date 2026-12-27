@@ -1,7 +1,31 @@
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError, evalToken, getProfile, login, signup } from '../api'
+import { useBackendHealth } from '../lib/useBackendHealth'
 import type { User } from '../types'
+
+// A Render free-tier cold start can make the very first login/guest request
+// hit the proxy before the container is actually up (a 5xx, or the fetch
+// itself failing) -- that is not a real auth failure, so it gets a few quiet
+// retries with backoff instead of an immediate, confusing error. A genuine
+// 4xx (wrong password, validation) is never retried; it surfaces right away.
+function isLikelyColdStartError(err: unknown): boolean {
+  if (err instanceof ApiError) return err.status === 0 || err.status >= 500
+  return true // a non-ApiError here means fetch itself failed/timed out
+}
+
+async function withColdStartRetry<T>(fn: () => Promise<T>): Promise<T> {
+  const maxAttempts = 4
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      if (attempt === maxAttempts || !isLikelyColdStartError(err)) throw err
+      await new Promise((resolve) => setTimeout(resolve, Math.min(2000 * attempt, 6000)))
+    }
+  }
+  throw new Error('unreachable')
+}
 
 const FEATURES = [
   'Just tell Genie what you want -- no menus to dig through',
@@ -108,6 +132,8 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
   // can then take 20-30s to wake it. Rather than let a long silent spinner look
   // broken, say so honestly once it's been running a few seconds.
   const [slow, setSlow] = useState(false)
+  const { status: backendStatus, retry: retryBackendHealth } = useBackendHealth()
+  const waking = slow || backendStatus === 'slow' || backendStatus === 'timed_out'
 
   function withSlowHint<T>(fn: () => Promise<T>): Promise<T> {
     setSlow(false)
@@ -136,9 +162,11 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     setBusy(true)
     try {
       const result = await withSlowHint(() =>
-        mode === 'login'
-          ? login({ email, password })
-          : signup({ email, password, name, ...sharedProfile }),
+        withColdStartRetry(() =>
+          mode === 'login'
+            ? login({ email, password })
+            : signup({ email, password, name, ...sharedProfile }),
+        ),
       )
       onAuth(result.token, result.user)
     } catch (err) {
@@ -152,7 +180,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
     setError(null)
     setBusy(true)
     try {
-      const { token } = await withSlowHint(() => evalToken(sharedProfile))
+      const { token } = await withSlowHint(() => withColdStartRetry(() => evalToken(sharedProfile)))
       const user = await getProfile(token)
       onAuth(token, user)
     } catch (err) {
@@ -175,6 +203,33 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
       <BrandPanel />
       <div className="flex flex-1 items-center justify-center px-4 py-10 lg:w-[55%]">
         <div className="w-full max-w-md">
+          {(backendStatus === 'slow' || backendStatus === 'timed_out') && (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs text-neutral-600 shadow-sm"
+            >
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500" />
+              </span>
+              {backendStatus === 'timed_out' ? (
+                <>
+                  <span className="flex-1">
+                    This is taking longer than expected to reach our free-tier server.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={retryBackendHealth}
+                    className="flex shrink-0 items-center gap-1 rounded-full border border-neutral-300 px-2.5 py-1 font-medium text-neutral-700 hover:border-neutral-400"
+                  >
+                    <RotateCcw size={12} /> Retry
+                  </button>
+                </>
+              ) : (
+                <span>Genie is getting ready -- feel free to look around while we wake up the server.</span>
+              )}
+            </div>
+          )}
           <div className="mb-6">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-900">{heading.title}</h2>
             <p className="mt-1.5 text-sm text-neutral-500">{heading.sub}</p>
@@ -343,7 +398,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
               )}
 
               {error && <p className="text-sm text-red-600">{error}</p>}
-              {slow && (
+              {waking && (
                 <p className="rounded-lg bg-cream-100 px-3 py-2 text-[11px] leading-relaxed text-neutral-500">
                   Still working -- our free-tier server can take 20-30s to wake up if it's been idle.
                 </p>
@@ -356,7 +411,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                   disabled={busy}
                   className="w-full rounded-xl bg-neutral-900 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  {busy ? (slow ? 'Waking up the server…' : 'Setting up your guest session…') : 'Continue as guest'}
+                  {busy ? (waking ? 'Waking up the server…' : 'Setting up your guest session…') : 'Continue as guest'}
                 </button>
               ) : (
                 <button
@@ -364,7 +419,7 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => 
                   disabled={busy}
                   className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  {busy ? (slow ? 'Waking up the server…' : 'Please wait…') : mode === 'login' ? 'Log in' : 'Create account'}
+                  {busy ? (waking ? 'Waking up the server…' : 'Please wait…') : mode === 'login' ? 'Log in' : 'Create account'}
                 </button>
               )}
             </form>
