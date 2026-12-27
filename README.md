@@ -597,7 +597,7 @@ every push to `main`), a free Postgres instance, and a static site for the
 built frontend. `backend/Dockerfile` + `render.yaml` describe the exact build;
 `docker-compose.yml` reproduces the same stack (Postgres + backend) locally.
 See `ARCHITECTURE.md` §14 for the full deployment diagram; cold-start, quota
-and scaling limitations are covered in §14 below.
+and scaling limitations are covered below in §14.
 
 ---
 
@@ -615,6 +615,18 @@ and scaling limitations are covered in §14 below.
   display only.
 - **25 km/h constant travel speed + city-centroid distance** — a documented
   simplification; the dataset has no live traffic or precise user geocode.
+- **Frontend static-site deploy currently stuck on Render** — as of 27 Dec
+  2026, the last several commits (including this cold-start work) are pushed,
+  CI-green on `main`, and not yet reflected on the live frontend URL; the
+  backend service deploys independently and is unaffected. Under
+  investigation; documented here rather than silently claimed as live.
+- **Render free-tier cold starts** — an idle backend can take ~20-30s to wake
+  on the first request. The frontend polls `GET /health` with bounded backoff
+  from page load and shows a non-blocking "Genie is getting ready" status
+  (landing page stays fully readable, no fake progress bar); login/signup/guest
+  requests get a few quiet retries on a cold-start-looking failure before
+  surfacing an error, and a manual retry appears if it takes longer than 45s.
+  Separate from, and never confused with, the LLM quota message below.
 - **Free-tier LLM quota is a soft ceiling, not a hard one** — automatic Gemini-
   >Groq failover with cooldowns, live-verified in production. Gemini's live
   `GOOGLE_API_KEY` on Render went invalid for part of 24 Dec and was replaced
@@ -654,6 +666,7 @@ and scaling limitations are covered in §14 below.
 | Text-to-speech + speech-to-text with locale/rate/permission handling | Done (code-complete) — no browser-automation tool available to click-test actual audio |
 | CI (backend tests, frontend build/lint, secret scan) | Done — GitHub Actions, all 3 checks green through commit `a20141a` (26 Dec 2026) |
 | Fresh Linux eval re-run (40 intents + 8 adversarial) | **Done** (26 Dec 2026) — run once against the live backend, both locally and via GitHub Actions CI (`.github/workflows/eval.yml`); 0.974 assertion / 0.675 task completion, 0 violations, 8/8 adversarial (§12 above) |
+| Graceful backend cold-start handling on the auth screen (`/health` polling, non-blocking status, retry) | Done (code-complete, 27 Dec 2026) — build/lint/backend-suite all green and merged to `main`; not yet confirmed live due to a separate, unresolved Render frontend deploy issue (see §14) |
 
 ---
 
